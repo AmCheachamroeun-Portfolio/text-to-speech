@@ -27,7 +27,7 @@ export function DashboardPage() {
       {!ready && (
         <div className="mb-6">
           <Notice tone="warn" title={!model.installed ? "Set up the speech model to start generating" : "The AI runtime is not installed yet"}>
-            {!model.installed ? <>Open <Link className="font-medium text-accent hover:underline" to="/models">Models</Link> to download VoxCPM2.</> : <>Run <code className="rounded bg-raised px-1">./scripts/install-ai-runtime.sh</code>, then restart the app.</>}
+            {!model.installed ? <>Open <Link className="font-medium text-accent hover:underline" to="/models">Models</Link> to download VoxCPM2.</> : <>Run <code className="rounded bg-raised px-1">./start.sh --setup</code>, then restart the app.</>}
           </Notice>
         </div>
       )}

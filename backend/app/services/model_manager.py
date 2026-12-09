@@ -193,7 +193,7 @@ class ModelManager:
             f"PyTorch {torch_info['version']}" if torch_info["installed"] else (torch_info["error"] or "not installed"))
         has_pkg = importlib.util.find_spec("voxcpm") is not None
         add("voxcpm package", has_pkg, f"voxcpm {hardware.voxcpm_version()}" if has_pkg
-            else "not installed — run scripts/install-ai-runtime.sh")
+            else "not installed — run ./start.sh --setup")
         tools = audio.tool_versions()
         add("FFmpeg", bool(tools.get("ffmpeg")), f"ffmpeg {tools.get('ffmpeg')}" if tools.get("ffmpeg")
             else "missing — install FFmpeg")

@@ -15,18 +15,21 @@ brew install python@3.12 node ffmpeg
 
 ## 2. Set up
 
+Open Terminal in the project folder (the one containing `start.sh`; works with spaces in the path) and run:
+
 ```bash
-cd "/Users/amcheachamroeun/Documents/Programming Language/claude-project/Text to Speech/voice-cloning-studio"
-./scripts/setup.sh
-./scripts/install-ai-runtime.sh
-./scripts/start.sh
+./start.sh
 ```
 
-`setup.sh` creates `backend/.venv`, installs the backend and frontend packages, builds the web interface and creates a
-`.env` from `.env.example`. It does **not** download the speech model.
+On the first run it calls the existing scripts for you, asking before anything large:
 
-`install-ai-runtime.sh` installs PyTorch and the pinned `voxcpm` package, then prints which accelerators PyTorch can
-see. "Can see" is not "works": see [hardware.md](hardware.md).
+* `scripts/setup.sh` creates `backend/.venv`, installs the backend and frontend packages, builds the web interface and
+  creates a `.env` from `.env.example`. It does **not** download the speech model.
+* `scripts/install-ai-runtime.sh` installs PyTorch and the pinned `voxcpm` package, then prints which accelerators
+  PyTorch can see. "Can see" is not "works": see [hardware.md](hardware.md).
+
+Use `./start.sh --setup` to install without starting, and `./start.sh --check` to see what is installed. Later runs do
+not reinstall anything (a package list that changed is detected and refreshed).
 
 ## 3. First run
 
@@ -51,7 +54,7 @@ Back up by copying `storage/` and `exports/`. Delete the project folder to remov
 
 ## Starting and stopping
 
-`./scripts/start.sh` runs in the foreground; **Ctrl+C** stops it. The server listens on `127.0.0.1` only, so other
+`./start.sh` runs in the foreground; **Ctrl+C** stops it and everything it started. The server listens on `127.0.0.1` only, so other
 computers on your network cannot reach it. To use another port, set `VCS_PORT` in `.env`.
 
 ## Uninstall

@@ -94,7 +94,7 @@ class VoxCPMEngine:
         if importlib.util.find_spec("voxcpm") is None or importlib.util.find_spec("torch") is None:
             raise RuntimeUnavailable(
                 "The VoxCPM2 runtime (PyTorch + voxcpm) is not installed.",
-                hint="Run scripts/install-ai-runtime.sh, then restart the app.",
+                hint="Run ./start.sh --setup, then restart the app.",
             )
 
     def runtime_info(self) -> dict[str, Any]:
@@ -109,7 +109,7 @@ class VoxCPMEngine:
             except Exception as exc:
                 raise RuntimeUnavailable(
                     "The VoxCPM runtime is not installed in this Python environment.",
-                    hint="Run scripts/install-ai-runtime.sh (installs voxcpm and PyTorch).") from exc
+                    hint="Run ./start.sh --setup (installs voxcpm and PyTorch).") from exc
             if not (opts.model_dir / "config.json").exists():
                 raise ModelNotReady("VoxCPM2 is not downloaded yet.", hint="Open Models and download VoxCPM2.")
 

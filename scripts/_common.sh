@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Shared helpers. Sourced by the other scripts; not run directly.
 set -euo pipefail
+# Homebrew's folders are not always on PATH (Apple Silicon: /opt/homebrew/bin). Append, never prepend.
+for _d in /opt/homebrew/bin /usr/local/bin; do
+  [ -d "$_d" ] && case ":$PATH:" in *":$_d:"*) ;; *) PATH="$PATH:$_d" ;; esac
+done
+export PATH
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND="$ROOT/backend"
 FRONTEND="$ROOT/frontend"
@@ -26,7 +31,14 @@ find_python() {
   return 1
 }
 
-require_venv() { [ -x "$PY" ] || die "Backend environment missing. Run ./scripts/setup.sh first."; }
+# Stop a process and everything it started (npm/uvicorn spawn children). Only ever called on PIDs this app launched.
+kill_tree() {
+  local pid="$1" sig="${2:-TERM}" child
+  for child in $(pgrep -P "$pid" 2>/dev/null || true); do kill_tree "$child" "$sig"; done
+  kill "-$sig" "$pid" 2>/dev/null || true
+}
+
+require_venv() { [ -x "$PY" ] || die "Backend environment missing. Run ./start.sh --setup first."; }
 
 load_env() {
   # Optional settings file; plain KEY=VALUE lines, read as text (never executed as code). Only VCS_* and HF_* are used.
@@ -34,7 +46,8 @@ load_env() {
     while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in ''|\#*) continue ;; esac
       k="${line%%=*}"; v="${line#*=}"; v="${v%\"}"; v="${v#\"}"
-      case "$k" in VCS_*|HF_*) export "$k=$v" ;; esac
+      # A variable already set in the environment (VCS_PORT=8001 ./start.sh) wins over the .env file.
+      case "$k" in VCS_*|HF_*) [ -n "$(printenv "$k" 2>/dev/null)" ] || export "$k=$v" ;; esac
     done < "$ROOT/.env"
   fi
   PORT="${VCS_PORT:-8000}"

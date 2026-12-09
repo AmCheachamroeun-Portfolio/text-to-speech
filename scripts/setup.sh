@@ -31,6 +31,6 @@ mkdir -p "$ROOT/storage" "$ROOT/models"
 cat <<MSG
 
 Setup finished. Next:
-  1. ./scripts/install-ai-runtime.sh   (installs PyTorch + VoxCPM; large download)
-  2. ./scripts/start.sh                (then open http://localhost:$PORT and download the model on the Models page)
+  ./start.sh   (offers the PyTorch + VoxCPM install, starts the app, then open http://localhost:$PORT
+                and download the model on the Models page)
 MSG

@@ -113,7 +113,7 @@ def detect(storage_path: Path, preferred_device: str = "auto") -> dict[str, Any]
     ram_gb = vm.total / GB
     if not torch_info["installed"]:
         warnings.append("PyTorch / VoxCPM runtime is not installed, so speech generation is unavailable. "
-                        "Run scripts/install-ai-runtime.sh.")
+                        "Run ./start.sh --setup.")
     if apple_silicon and not mps and torch_info["installed"]:
         warnings.append("Apple Silicon detected but PyTorch reports MPS as unavailable; generation would fall back to the CPU.")
     if recommended == "mps" and ram_gb < 16:

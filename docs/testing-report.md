@@ -1,6 +1,6 @@
 # Testing report
 
-Run everything with `./scripts/test.sh`. Last full run (from a clean copy of the project, after `setup.sh`):
+Run everything with `./scripts/test.sh`. Last full run (from a clean copy of the project, after `./start.sh --setup`):
 
 | Check | Result |
 | --- | --- |
@@ -50,10 +50,41 @@ test plumbing. **None of the following has been verified by running the real thi
 * fine-tuning end to end
 * rendering the exported package in Remotion
 
+## `./start.sh` startup script
+
+Tested by running the real script in a Linux sandbox (bash 5.2, **not** macOS, so bash 3.2 and `open`/`lsof` behaviour on
+a Mac are written for but not yet run there). The AI runtime was absent, so the "model" steps used the app's own
+not-installed paths. Each row was observed, not assumed.
+
+| Scenario | Observed |
+| --- | --- |
+| First run (no venv, no node_modules) | Runs `scripts/setup.sh`, builds the web interface, asks before the AI runtime; `n` skips it and the app still starts |
+| Normal run (everything installed) | No reinstall; starts, waits for `/api/health`, prints URL, audio and export folders, log path |
+| `--check` | Prints tools, packages, ports, hardware, model state; starts nothing; exit 1 if something is missing |
+| `--setup` | Installs only; does not start |
+| `--dev` | Vite on 5173 plus reloading backend; `VCS_PORT` is honoured by the proxy |
+| Already running | Detects its own app, opens the browser, starts no second copy |
+| Port held by another program | Names the owner, kills nothing, exits 1 |
+| Missing FFmpeg / missing venv / stale web build | Reported clearly; install only after confirmation; stale build rebuilt |
+| Backend fails to start | Prints the log tail and exits 1 with no leftover process |
+| Path containing spaces | Works |
+| Ctrl+C, SIGTERM, SIGHUP with the terminal closed, open streaming client | Server and children all gone in about 5 s or less; no orphans |
+
+Bugs found and fixed while testing: `.env` overrode `VCS_PORT` from the environment; an orphaned server could survive a
+closed terminal (SIGPIPE); shutdown stalled on open event streams (now `--timeout-graceful-shutdown 3`); `dev.sh`
+ignored `VCS_PORT` for its proxy and could orphan children.
+
+## Real inference: not run here
+
+Attempted in the sandbox and blocked: huggingface.co and the PyTorch download host are unreachable, there is 7 GB of RAM
+and no GPU. The official `voxcpm==2.0.3` package *was* installed and its signatures
+(`from_pretrained`, `generate`, LoRA calls) match `backend/app/services/engine.py`. That checks the adapter's call shape
+only; no speech was generated.
+
 ## Manual checklist for your Mac (about 20 minutes plus the download)
 
-1. `./scripts/setup.sh`, `./scripts/install-ai-runtime.sh`, `./scripts/verify-hardware.sh` — does it report Apple Silicon and MPS?
-2. `./scripts/start.sh` → Models → **Download model** (try Cancel then Resume once).
+1. `./start.sh --setup` (answer `y` to the AI runtime), `./start.sh --check`, `./scripts/verify-hardware.sh` — does it report Apple Silicon and MPS?
+2. `./start.sh` → Models → **Download model** (try Cancel then Resume once).
 3. **Run a test generation.** Note the device, precision and speed it reports. If it fails, copy the message.
    (`./scripts/verify-real-inference.sh` does the same from the terminal and exits non-zero on failure.)
 4. Text to Speech → *Mixed sample* → Generate. **Listen:** is the Khmer intelligible, is the English clear?

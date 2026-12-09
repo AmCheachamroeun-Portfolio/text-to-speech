@@ -5,4 +5,4 @@ require_venv; load_env
 [ -f "$FRONTEND/dist/index.html" ] || { say "Building the web interface first"; (cd "$FRONTEND" && npm run build); }
 say "Voice Cloning Studio: http://localhost:$PORT   (only reachable from this computer; Ctrl+C to stop)"
 cd "$BACKEND"
-exec "$PY" -m uvicorn app.main:app --host "$HOST" --port "$PORT"
+exec "$PY" -m uvicorn app.main:app --host "$HOST" --port "$PORT" --timeout-graceful-shutdown 3

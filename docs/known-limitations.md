@@ -2,7 +2,7 @@
 
 **Not verified where the app was built**
 * **Real speech output, Khmer pronunciation quality, and Apple-GPU (MPS) acceleration** were not tested: the build
-  environment had no model, no GPU and no Mac. Run `./scripts/verify-real-inference.sh` and listen to the results
+  environment had no model, no GPU and no Mac. Start the app with `./start.sh` (or run `./scripts/verify-real-inference.sh`) and listen to the results
   yourself ([testing-report.md](testing-report.md)).
 * **Fine-tuning** was never run end to end. The command line, config and log parsing follow the official guide, but
   how the official script resolves relative paths could not be confirmed, so absolute paths are written.

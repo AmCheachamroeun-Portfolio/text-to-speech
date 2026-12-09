@@ -80,7 +80,7 @@ class TrainingService:
         reasons: list[str] = []
         experimental = False
         if not hw["installed"]:
-            reasons.append("PyTorch is not installed (run scripts/install-ai-runtime.sh).")
+            reasons.append("PyTorch is not installed (run ./start.sh --setup).")
         if hw["installed"] and not hw["cuda_available"]:
             if self.get_settings().runtime.allow_unverified_training:
                 experimental = True   # user explicitly opted in; the official docs only list CUDA

@@ -1,89 +1,173 @@
 # Voice Cloning Studio
 
-A private, local app for turning text (Khmer, English or both) into natural speech and for cloning **your own voice**
-(or a voice you have permission to use) with the open **VoxCPM2** speech model.
+A private, local app that turns text (Khmer, English or both) into speech and can clone **your own voice** (or a voice
+you have permission to use) with the open **VoxCPM2** speech model.
 
-Everything runs on this computer. There is no account, no cloud, no database, no paid service and no telemetry.
-Your recordings and generated audio never leave the folder.
+Everything runs on your computer. There is no account, cloud service, database, paid API or telemetry. Your recordings
+and generated audio stay inside this folder.
 
 ```
-React web interface  →  FastAPI backend (localhost only)  →  VoxCPM2  →  files on your disk
+Browser  →  one local server (FastAPI, 127.0.0.1 only)  →  VoxCPM2 model  →  files in this folder
 ```
 
-## What you can do
-
-| Page | What it is for |
-| --- | --- |
-| Dashboard | Is the model ready, what hardware is used, recent work |
-| Text to Speech | Type a script, choose a voice mode, generate, download WAV/MP3 and subtitles |
-| Voice Cloning | Record or upload a short reference and save it as a voice profile (consent required) |
-| Voice Profiles | Manage references, transcripts, consent, import/export |
-| Batch Studio | Many scenes, one narration, timeline, subtitles, Remotion package |
-| Audio Editor | Trim, join, fade, normalise a recording without touching the original |
-| History | Search everything you generated, re-download, regenerate |
-| Models | Download VoxCPM2, load it, **prove it works with a real test**, hardware honesty |
-| Fine-tuning | Optional LoRA training from a dataset (NVIDIA CUDA only) |
-| Settings | Defaults, folders, pronunciation dictionary, maintenance |
+There is **one** program to run. The same server shows the web interface and runs the speech model, so there is no
+separate AI server or database to start.
 
 ## Quick start (macOS)
 
-```bash
-cd "/Users/amcheachamroeun/Documents/Programming Language/claude-project/Text to Speech/voice-cloning-studio"
+Open Terminal in this folder (the one containing `start.sh`) and run:
 
-./scripts/setup.sh               # Python environment, packages, web interface (a few minutes)
-./scripts/install-ai-runtime.sh  # PyTorch + VoxCPM runtime (large download)
-./scripts/start.sh               # then open http://localhost:8000
+```bash
+./start.sh
 ```
 
-Then, in the browser:
+That is the same command for the first run and every day after.
 
-1. Open **Models** → **Download model** (several GB; it can resume if interrupted).
-2. Press **Run a test generation**. Only after this succeeds does the app say the model is "Tested" and show the device and speed it really used.
-3. Open **Text to Speech**, press the *Mixed sample*, then **Generate speech**.
+* **First run:** it checks your tools, creates the Python environment, installs the packages, builds the web
+  interface, and then **asks before** anything large: installing PyTorch + VoxCPM (several GB) or installing missing
+  tools with Homebrew. Say `n` to skip a step; nothing large is downloaded without your yes.
+* **Later runs:** it sees everything is installed, does not reinstall anything, starts the server, waits until it
+  answers, prints the address and opens your browser at **http://localhost:8000**.
+* **Stop:** press **Ctrl+C** in the Terminal window. It shuts the server down completely.
 
-You need: macOS with Python 3.10–3.12, Node 18+, FFmpeg (`brew install python@3.12 node ffmpeg`).
-Read [docs/install-macos.md](docs/install-macos.md) for details and [docs/hardware.md](docs/hardware.md) for what to expect from your Mac.
+If the app is already running, `./start.sh` does not start a second copy; it just opens the browser. If port 8000 is
+used by something else, it tells you what and stops, and never kills another program.
 
-## Your first cloned voice
-
-1. Record 10–30 seconds of clear speech in a quiet room (see [docs/reference-recording.md](docs/reference-recording.md)).
-2. Open **Voice Cloning**, record in the page or upload the file, and type **exactly** what you said as the transcript.
-3. Tick the consent box (it is your voice, or you have permission), give it a name and save.
-4. Open **Text to Speech**, choose *Controllable cloning* (or *High-fidelity cloning* for the closest match), pick your profile and generate.
-
-## Honest status
-
-* The backend, web interface, job system, timing maths, exports and security are covered by automated tests
-  (see [docs/testing-report.md](docs/testing-report.md)). Those tests use a **clearly labelled fake engine** that makes
-  tones, not speech.
-* **Real speech quality, Khmer pronunciation quality and Apple-GPU (MPS) acceleration were not verified in the
-  environment where this app was built**, because it has no model and no GPU. Nothing in the app claims otherwise: a
-  device only counts as working after the app's own real test generation succeeds on your computer.
-  Run `./scripts/verify-real-inference.sh` and follow the checklist in the testing report.
-* Fine-tuning has never been run end to end here. See [docs/known-limitations.md](docs/known-limitations.md).
-
-## Commands
-
-| Command | Purpose |
+| Command | What it does |
 | --- | --- |
-| `./scripts/setup.sh` | One-time setup |
-| `./scripts/install-ai-runtime.sh` | Install PyTorch + VoxCPM |
-| `./scripts/start.sh` | Run the app on http://localhost:8000 |
-| `./scripts/dev.sh` | Development mode with auto-reload (http://localhost:5173) |
-| `./scripts/test.sh` | Lint, types, all tests, production build |
-| `./scripts/verify-hardware.sh` | Print what the app detects |
-| `./scripts/verify-real-inference.sh` | Real model test (needs the model) |
-| `./scripts/fetch-training-scripts.sh` | Optional: official training script for fine-tuning |
-| `./scripts/clean-temp.sh` | Delete temporary files older than 1 hour |
+| `./start.sh` | Set up if needed, start the app, open the browser |
+| `./start.sh --setup` | Install or refresh dependencies only, then exit |
+| `./start.sh --check` | Report tools, packages, hardware and model status. Starts nothing |
+| `./start.sh --dev` | Developer mode: Vite on http://localhost:5173 with an auto-reloading backend |
+| `./start.sh --help` | Usage |
+| `--yes`, `--no-open` | Add to any of the above: answer "yes" to install prompts / do not open the browser |
+
+### What you need
+
+* macOS (Apple Silicon or Intel) with **Python 3.10, 3.11 or 3.12**, **Node 18+** and **FFmpeg**.
+  If any are missing, `./start.sh` offers to install them with Homebrew (`brew install python@3.12 node ffmpeg`).
+* Free disk space for PyTorch and the model (several GB each; the Models page shows the model size before you
+  download). The app refuses to download or generate when free space is below the limit in Settings (default 10 GB).
+* Memory: see [Hardware requirements](#hardware-requirements).
+
+## Download the model
+
+The speech model is **not** downloaded by `./start.sh --setup`. After the app opens:
+
+1. Go to **Models** and press **Download model**. It can be cancelled and resumed; it continues from the bytes already
+   on disk.
+2. Press **Run a test generation**. Only after this real test succeeds does the app label the model *Tested* and show
+   the device and speed it actually used.
+
+When the app is started with the model missing, the terminal says so and offers to start the download for you (it asks
+first). If huggingface.co is slow or blocked for you, set `HF_ENDPOINT` in `.env`.
+
+Where it goes: `models/voxcpm2/` inside this folder. Model files are never re-downloaded once complete.
+
+## Generate speech
+
+1. Open **Text to Speech**.
+2. Type or paste your script: Khmer, English or a mix. The *Mixed sample* button fills in an example.
+3. Choose a voice mode (plain voice, or one of the cloning modes once you have a voice profile).
+4. Press **Generate speech**, then play the preview in the page.
+5. Download as **WAV** (full quality, 48 kHz from VoxCPM2) or **MP3** (made with FFmpeg), and optionally subtitles.
+
+## Clone your own voice
+
+1. Record 10–30 seconds of clear speech in a quiet room ([tips](docs/reference-recording.md)).
+2. Open **Voice Cloning**, record in the page or upload the file, and type **exactly** what you said as the transcript.
+3. Tick the consent box (it is your voice, or you have permission), name it and save.
+4. In **Text to Speech**, choose *Controllable cloning* (or *High-fidelity cloning* for the closest match), pick your
+   profile and generate.
+
+Only clone voices you own or have clear permission to use. Voice recordings are never uploaded anywhere.
+
+## Where your files are
+
+Everything is plain files in this folder (move it with `VCS_STORAGE` in `.env`):
+
+| Folder | Contents |
+| --- | --- |
+| `storage/generated/` | Every generated audio file (WAV, plus MP3 when you export one) |
+| `storage/voice-profiles/` | One folder per voice: reference audio, transcript, consent |
+| `exports/` | Export packages from Batch Studio (never overwritten; a numbered copy is made) |
+| `storage/logs/` | `app.log` from the last run (`app.log.prev` = the run before) |
+| `models/voxcpm2/` | The downloaded model |
+
+Back up by copying `storage/` and `exports/`. Delete the folder to remove everything. The exact folders in use are
+printed when the app starts and shown in Settings.
+
+## Stopping
+
+Press **Ctrl+C** in the Terminal running `./start.sh`. It stops the server (and, in `--dev`, the Vite server too) and
+reports when everything is down. Closing the Terminal window also stops it. To confirm nothing is left:
+`lsof -nP -iTCP:8000 -sTCP:LISTEN` should print nothing.
+
+## Hardware requirements
+
+| Hardware | Status |
+| --- | --- |
+| NVIDIA GPU (CUDA 12+, about 8 GB VRAM for generation) | The official, fastest path. The only option for fine-tuning |
+| Apple Silicon (M-series, MPS) | Supported by the runtime; slower and uses more memory. **Unverified until your own test generation passes** |
+| CPU only | Works but can be much slower than real time |
+
+Rough planning numbers for the model's memory use are about 6 GB on CPU, 8 GB on CUDA and 10 GB on MPS. These are
+estimates, not measurements; an 8 GB Mac may not fit the model, 16 GB or more is a safer start. Details:
+[docs/hardware.md](docs/hardware.md). `./start.sh --check` prints what the app detects, but detection is not proof;
+only the test generation on the Models page is.
+
+## Verified and not verified
+
+Honesty matters more than a long feature list.
+
+**Verified by automated tests** (backend 120 tests, frontend 22 tests, lint, type checks and production build all
+pass; see [docs/testing-report.md](docs/testing-report.md)): the web interface, API, job system, exports, security
+checks, and the `./start.sh` behaviours listed in the testing report (first run, normal run, `--check`, `--dev`, port
+conflicts, already running, missing tools, backend crash, paths with spaces, Ctrl+C and signal shutdown with no
+orphan processes). These automated tests use a clearly labelled **fake engine** that produces tones, not speech.
+
+**Not verified yet, because the build environment had no model, no GPU and no Mac:**
+
+* Real VoxCPM2 speech output, **Khmer pronunciation quality**, voice-cloning quality, and **Apple-GPU (MPS)
+  acceleration**. The adapter was checked against the real `voxcpm` 2.0.3 package signatures, but no real audio has
+  been generated by this project yet. Do the check on your machine: `./start.sh`, **Models → Download → Run a test
+  generation**, then generate English, Khmer and mixed text, and listen. `./scripts/verify-real-inference.sh` does a
+  command-line version.
+* Fine-tuning (LoRA) end to end, Remotion rendering of exported packages, Safari and Firefox.
+
+More in [docs/known-limitations.md](docs/known-limitations.md).
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| `./start.sh: Permission denied` | Run `chmod +x start.sh scripts/*.sh` once |
+| Python, Node or FFmpeg missing | Let `./start.sh` install them with Homebrew, or run `brew install python@3.12 node ffmpeg` |
+| "Port 8000 is in use" | The script shows which program holds it and does not touch it. Quit that program, or set `VCS_PORT=8001` in `.env` |
+| The page opens but shows "Cannot reach the backend" | The server stopped. Run `./start.sh` again and read `storage/logs/app.log` |
+| Models page says the runtime is not installed | Run `./start.sh --setup` and answer `y` to the AI runtime step |
+| Download fails or stops | Press **Resume**; check free disk space; try `HF_ENDPOINT` |
+| Model fails to load / very slow | Probably out of memory. Close other apps, or set Settings → Runtime → Device to CPU |
+
+Full list: [docs/troubleshooting.md](docs/troubleshooting.md).
+
+## Other pages
+
+Dashboard, Voice Profiles, Batch Studio (many scenes, subtitles, Remotion package), Audio Editor, History, Fine-tuning
+(optional, NVIDIA CUDA only) and Settings are described in the docs below. They are secondary to the core
+text-to-speech and cloning flow above.
 
 ## Documentation
 
-[Concepts: TTS vs cloning vs fine-tuning](docs/concepts.md) · [Architecture](docs/architecture.md) ·
-[Install (macOS)](docs/install-macos.md) · [Hardware](docs/hardware.md) · [Model setup](docs/model-setup.md) ·
-[Text to Speech guide](docs/tts-guide.md) · [Cloning guide](docs/cloning-guide.md) ·
-[Reference recording tips](docs/reference-recording.md) · [Datasets and fine-tuning](docs/finetuning.md) ·
-[Exports and Remotion](docs/exports-remotion.md) · [API](docs/api.md) · [Troubleshooting](docs/troubleshooting.md) ·
-[Known limitations](docs/known-limitations.md) · [Testing report](docs/testing-report.md) · [Licenses and responsible use](docs/licenses.md)
+[Concepts](docs/concepts.md) · [Architecture](docs/architecture.md) · [Install (macOS)](docs/install-macos.md) ·
+[Hardware](docs/hardware.md) · [Model setup](docs/model-setup.md) · [Text to Speech guide](docs/tts-guide.md) ·
+[Cloning guide](docs/cloning-guide.md) · [Reference recording tips](docs/reference-recording.md) ·
+[Fine-tuning](docs/finetuning.md) · [Exports and Remotion](docs/exports-remotion.md) · [API](docs/api.md) ·
+[Troubleshooting](docs/troubleshooting.md) · [Known limitations](docs/known-limitations.md) ·
+[Testing report](docs/testing-report.md) · [Licenses and responsible use](docs/licenses.md)
+
+For developers: `./scripts/test.sh` runs lint, type checks, all tests and the production build. The scripts in
+`scripts/` are the building blocks `./start.sh` reuses; you normally never call them directly.
 
 ## Responsible use
 

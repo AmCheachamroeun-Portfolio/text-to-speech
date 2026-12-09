@@ -36,7 +36,7 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
   try {
     res = await fetch(BASE + path, init);
   } catch {
-    throw new ApiError(0, { code: "offline", message: "Cannot reach the local Voice Cloning Studio backend.", hint: "Start it with ./scripts/start.sh and reload this page." });
+    throw new ApiError(0, { code: "offline", message: "Cannot reach the local Voice Cloning Studio backend.", hint: "Start it with ./start.sh and reload this page." });
   }
   if (!res.ok) throw await parseError(res);
   if (res.status === 204) return undefined as T;
