@@ -256,13 +256,14 @@ class ModelManager:
         else:
             ctx.log(f"Could not reach Hugging Face for metadata ({remote.get('error')}); progress will be indeterminate.")
         self.model_dir.mkdir(parents=True, exist_ok=True)
-        cmd = [sys.executable, "-I", "-m", "app.services.download_worker", MODEL_ID, str(self.model_dir)]
+        cmd = [sys.executable, "-E", "-s", "-m", "app.services.download_worker", MODEL_ID, str(self.model_dir)]
         if remote.get("revision"):
             cmd.append(str(remote["revision"]))
         env = _clean_env()
         ctx.stage("preparing", "Downloading VoxCPM2", None)
         ctx.log("Starting download from huggingface.co/openbmb/VoxCPM2 (Apache-2.0)")
-        # -I (isolated mode) ignores PYTHONPATH, so run from the backend directory to find the package.
+        # -E/-s ignore PYTHON* env vars and user site-packages but, unlike -I, keep the working directory on
+        # sys.path, so running from the backend directory lets -m find the app package.
         proc = subprocess.Popen(cmd, cwd=str(Path(__file__).resolve().parents[2]), env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self._download_proc = proc
