@@ -1,0 +1,16 @@
+# dependencies and builds
+node_modules/
+.venv/
+frontend/dist/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+# the user's data and large downloads never belong in git
+storage/
+models/
+exports/
+vendor/
+.env
+.DS_Store
+*.log

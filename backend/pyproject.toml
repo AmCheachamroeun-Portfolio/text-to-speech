@@ -1,0 +1,29 @@
+[project]
+name = "voice-cloning-studio-backend"
+version = "1.0.0"
+description = "Local-first Voice Cloning Studio backend (FastAPI + VoxCPM2)."
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+extend-exclude = [".venv", "vendor"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "PLE"]
+ignore = [
+    "B008",    # FastAPI's Depends()/Query()/File() in defaults is the framework's idiom
+    "SIM105",  # explicit try/except/pass is clearer than contextlib.suppress in cleanup code
+    "SIM108",  # ternaries are not always clearer
+    "B905",    # zip() lengths are checked by the surrounding logic
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "real_engine: needs the real VoxCPM2 model installed (never run in CI or in the sandbox)",
+]

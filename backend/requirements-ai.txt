@@ -1,0 +1,2 @@
+# Official VoxCPM runtime (pulls PyTorch >= 2.5). Pinned to the version this app was verified against.
+voxcpm==2.0.3

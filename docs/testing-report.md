@@ -1,0 +1,66 @@
+# Testing report
+
+Run everything with `./scripts/test.sh`. Last full run (from a clean copy of the project, after `setup.sh`):
+
+| Check | Result |
+| --- | --- |
+| Backend lint (`ruff`) | clean |
+| Backend tests (`pytest`) | **120 passed** |
+| Frontend type check (`tsc`, strict) | clean |
+| Frontend lint (`eslint --max-warnings 0`) | clean |
+| Frontend tests (`vitest`) | **22 passed** |
+| Production build (`vite build`) | succeeds |
+
+## What the tests cover
+
+| Area (backend file) | Tests | Examples |
+| --- | --- | --- |
+| Text and Khmer segmentation (`test_text`) | 12 | sentence ends `។ ៕`, `Next.js`/`3.14` protection, never splitting a Khmer cluster or ZWJ sequence, symbol-only pieces |
+| Core: JSON I/O, safe paths, timing maths (`test_core`) | 18 | atomic writes, locks, traversal rejection, exact half-up frame arithmetic, subtitle formats |
+| Jobs (`test_jobs`) | 10 | lanes, progress, cancel at segment boundary, retry, recovery of interrupted jobs |
+| TTS API (`test_api_tts`) | 9 | generation, validation, estimate, segment preview, downloads |
+| Voice profiles (`test_profiles`) | 11 | consent, references, import resets consent and can be re-confirmed, export |
+| Batch projects and exports (`test_projects`) | 10 | scenes, stale-narration detection, timeline, Remotion package contents, no overwrite |
+| Editor and audio (`test_editor_audio`) | 11 | originals preserved, trim/join/fade, upload validation |
+| Security (`test_security`) | 20 | Host/Origin guards (incl. custom port), CORS, ID/path traversal, fake-audio upload rejected, confirm-to-delete, unknown API path is a JSON 404 |
+| System, models, datasets, training (`test_system_training`) | 18 | hardware report, settings, model manager, dataset validation, training gating |
+| Smoke (`test_smoke`) | 1 | app starts |
+| Frontend (`vitest`) | 22 | formatters, job store notifications, parameter panel, dialogs, tabs, progress |
+
+## Browser check (optional, fake engine)
+
+`tests/ui_harness.py` runs the real app with the labelled fake engine and `tests/ui_smoke.py` drives it in Chromium.
+Result: all 10 pages render with no console errors; a mixed Khmer/English generation produced a job, a result card with
+waveform, a downloadable 24 kHz WAV and a History entry. This proves wiring only.
+
+Bugs found by this kind of checking during development (and fixed): unknown `/api/...` URLs returned the web page with
+status 200 once the frontend was built; a custom `--port` would have blocked every save with 403; the Models page
+printed `[object Object] GB`; the job tray covered the Generate button; the temp-cleanup script targeted the wrong folder.
+
+## What the tests do NOT prove
+
+The tests use `FakeEngine` (tests/conftest.py), which outputs sine tones whose length follows the text. It exists only to
+test plumbing. **None of the following has been verified by running the real thing:**
+
+* real VoxCPM2 download, loading and speech output
+* Khmer and mixed-language speech quality
+* cloning similarity
+* CUDA or MPS acceleration and real speed (real-time factor)
+* memory use of the real model
+* fine-tuning end to end
+* rendering the exported package in Remotion
+
+## Manual checklist for your Mac (about 20 minutes plus the download)
+
+1. `./scripts/setup.sh`, `./scripts/install-ai-runtime.sh`, `./scripts/verify-hardware.sh` — does it report Apple Silicon and MPS?
+2. `./scripts/start.sh` → Models → **Download model** (try Cancel then Resume once).
+3. **Run a test generation.** Note the device, precision and speed it reports. If it fails, copy the message.
+   (`./scripts/verify-real-inference.sh` does the same from the terminal and exits non-zero on failure.)
+4. Text to Speech → *Mixed sample* → Generate. **Listen:** is the Khmer intelligible, is the English clear?
+5. Record 15–20 s of your own voice with an exact transcript, create a profile (consent), generate with *Controllable* and
+   *High-fidelity*. Does it sound like you?
+6. Batch Studio → three scenes → generate narration → check subtitles line up when you play them → Export → open `timing.json`.
+7. Settings → Runtime → Device = CPU → test again; compare speed to MPS.
+8. Optional: Chrome and Safari microphone recording.
+
+Please report back anything that fails; the limits in [known-limitations.md](known-limitations.md) should shrink as you confirm each item.

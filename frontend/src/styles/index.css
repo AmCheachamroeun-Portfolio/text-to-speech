@@ -1,0 +1,58 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource/kantumruy-pro/300.css";
+@import "@fontsource/kantumruy-pro/400.css";
+@import "@fontsource/kantumruy-pro/500.css";
+@import "@fontsource/kantumruy-pro/600.css";
+@import "@fontsource/kantumruy-pro/700.css";
+@import "@fontsource/kantumruy-pro/khmer-400.css";
+@import "@fontsource/kantumruy-pro/khmer-500.css";
+@import "@fontsource/kantumruy-pro/khmer-600.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 245 245 247;
+  --surface: 255 255 255;
+  --raised: 250 250 252;
+  --line: 224 224 229;
+  --ink: 29 29 31;
+  --muted: 110 110 115;
+  --faint: 160 160 166;
+  --accent: 0 113 227;
+  --accent-ink: 255 255 255;
+  --ok: 36 138 61;
+  --warn: 176 104 0;
+  --bad: 196 36 36;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg: 18 18 20;
+  --surface: 28 28 30;
+  --raised: 36 36 39;
+  --line: 58 58 62;
+  --ink: 245 245 247;
+  --muted: 152 152 158;
+  --faint: 108 108 114;
+  --accent: 41 151 255;
+  --accent-ink: 10 10 12;
+  --ok: 48 209 88;
+  --warn: 255 179 64;
+  --bad: 255 105 97;
+  color-scheme: dark;
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-bg text-ink font-sans antialiased;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+/* Khmer needs generous line height so stacked subscripts and vowels are never clipped. */
+.khmer, textarea.khmer, input.khmer { font-family: "Kantumruy Pro", "Inter Variable", system-ui, sans-serif; line-height: 1.85; }
+textarea, input { font-family: inherit; }
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 8px; }
+::selection { background: rgb(var(--accent) / 0.25); }
+.scroll-thin { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
