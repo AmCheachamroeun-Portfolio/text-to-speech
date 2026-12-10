@@ -4,12 +4,14 @@ export class ApiError extends Error {
   readonly code: string;
   readonly hint: string | null;
   readonly status: number;
+  readonly details: Record<string, unknown>;
   constructor(status: number, body: ApiErrorBody) {
     super(body.message);
     this.name = "ApiError";
     this.status = status;
     this.code = body.code;
     this.hint = body.hint ?? null;
+    this.details = body.details ?? {};
   }
 }
 

@@ -89,8 +89,8 @@ def create_app(root: Path | None = None, engine: Engine | None = None) -> FastAP
                                        "hint": "The details were written to the backend log.", "details": {}}},
                             status_code=500)
 
-    from .routers import projects, system, training, voice
-    for r in (system.router, voice.router, projects.router, training.router):
+    from .routers import narration, projects, system, training, voice
+    for r in (system.router, voice.router, projects.router, narration.router, training.router):
         app.include_router(r, prefix="/api")
 
     dist = Path(os.environ.get("VCS_FRONTEND_DIST") or Path(__file__).resolve().parents[2] / "frontend" / "dist")

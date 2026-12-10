@@ -13,7 +13,7 @@ SCHEMA_VERSION = 1
 TimingAccuracy = Literal["measured-segment", "measured-scene", "estimated", "manual"]
 JobStatus = Literal["queued", "preparing", "loading_model", "generating", "processing_audio",
                     "completed", "failed", "cancelled", "interrupted"]
-JobKind = Literal["tts", "scenes", "model_download", "model_test"]
+JobKind = Literal["tts", "scenes", "narration", "model_download", "model_test"]
 Language = Literal["km", "en", "mixed", "other"]
 
 
@@ -183,10 +183,59 @@ class JobRecord(Base):
 
 
 # ---------------------------------------------------------------- projects / scenes
+PhraseState = Literal["empty", "pending", "queued", "generating", "ready", "outdated", "failed"]
+NarrationLanguage = Literal["km", "en", "mixed"]
+PHRASE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"        # same charset as Tech Video Studio segment ids
+SCENE_KEY_PATTERN = PHRASE_ID_PATTERN
+EXPORT_ID_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"             # Tech Video Studio projectId
+
+
+class PronunciationHint(Base):
+    """A pronunciation override that applies to one phrase only (the global dictionary applies to all)."""
+    term: str = Field(min_length=1, max_length=80)
+    spoken: str = Field(min_length=1, max_length=160)
+    case_sensitive: bool = False
+    whole_word: bool = True
+
+
+class Phrase(Base):
+    """One narration phrase = one spoken sentence = one caption = one exported segment.
+
+    ``text`` is the original script. ``engine_text`` (when set) is passed to the voice engine verbatim instead of the
+    pronunciation-processed ``text``. ``caption_text`` (when set) is what the video shows. The fields from
+    ``audio_file`` down are written only by the server.
+    """
+    id: str
+    text: str = ""
+    caption_text: str | None = None
+    engine_text: str | None = None
+    pronunciation: list[PronunciationHint] = Field(default_factory=list)
+    pause_after_ms: int | None = None                  # None → phrase/scene default from the project
+    profile_id: str | None = None                      # None → project voice
+    style_instruction: str = ""                        # native VoxCPM2 style prefix, empty → project default
+    seed: int | None = None
+    trim_start_ms: int = 0                             # non-destructive trim of the generated clip
+    trim_end_ms: int = 0
+    # ---- generated audio (server managed)
+    audio_file: str | None = None                      # relative to the project folder
+    sample_rate: int | None = None
+    frames: int | None = None                          # exact sample count of the stored clip
+    input_hash: str | None = None                      # hash of everything that shaped the audio
+    engine_name: str | None = None
+    synthetic: bool = False                            # True when produced by a test engine
+    generation_seconds: float | None = None
+    generated_at: str | None = None
+    speech_start_sample: int | None = None             # amplitude-threshold estimate, NOT forced alignment
+    speech_end_sample: int | None = None
+    peak_dbfs: float | None = None
+    error: str | None = None
+    state: PhraseState = "pending"                     # computed when the project is read
+
+
 class Scene(Base):
     id: str
     order: int
-    text: str
+    text: str = ""
     title: str = ""
     profile_id: str | None = None          # None → project default
     style_instruction: str = ""
@@ -198,6 +247,21 @@ class Scene(Base):
     segments: list[SegmentRecord] = Field(default_factory=list)
     generation_seconds: float | None = None
     pause_after_ms: int | None = None       # None → project default
+    scene_key: str = ""                     # optional Tech Video Studio sceneId ("hook"); narration projects only
+    phrases: list[Phrase] = Field(default_factory=list)   # narration projects only
+
+
+class NarrationSettings(Base):
+    language: NarrationLanguage = "mixed"
+    export_id: str = Field("", max_length=64)           # Tech Video Studio projectId (lowercase slug)
+    phrase_pause_ms: int = Field(350, ge=0, le=20000)
+    lead_silence_ms: int = Field(0, ge=0, le=20000)
+    trail_silence_ms: int = Field(0, ge=0, le=20000)
+    loudness_target_lufs: float | None = Field(None, ge=-40.0, le=-6.0)    # None = leave levels untouched
+    bit_depth: Literal[16, 24] = 24
+    audio_format: Literal["wav", "mp3"] = "wav"
+    mp3_bitrate_kbps: int = Field(192, ge=64, le=320)
+    include_segment_files: bool = False
 
 
 class Project(Base):
@@ -205,6 +269,7 @@ class Project(Base):
     id: str
     name: str
     slug: str
+    kind: Literal["scenes", "narration"] = "scenes"      # "scenes" = classic Batch Studio, "narration" = phrase level
     default_profile_id: str | None = None
     params: GenerationParams = Field(default_factory=GenerationParams)
     scene_pause_ms: int = 600
@@ -215,6 +280,8 @@ class Project(Base):
     narration_scene_ids: list[str] = Field(default_factory=list)
     narration_signature: str | None = None
     subtitle_cues_manual: list[SubtitleCue] | None = None   # user-edited cues replace the derived ones
+    narration: NarrationSettings = Field(default_factory=NarrationSettings)
+    next_phrase_number: int = 1                          # phrase ids are never reused
     created_at: str
     updated_at: str
 
@@ -224,6 +291,12 @@ class ProjectCreate(Base):
     script: str = ""
     default_profile_id: str | None = None
     split: Literal["paragraphs", "lines", "headings", "none"] = "paragraphs"
+    kind: Literal["scenes", "narration"] = "scenes"
+    # narration projects only
+    language: NarrationLanguage = "mixed"
+    export_id: str = Field("", max_length=64)
+    group_by: Literal["headings", "paragraphs", "single"] = "headings"
+    max_phrase_chars: int = Field(160, ge=40, le=400)
 
 
 class ProjectUpdate(Base):
@@ -232,6 +305,7 @@ class ProjectUpdate(Base):
     scene_pause_ms: int | None = Field(None, ge=0, le=20000)
     fps: int | None = Field(None, ge=1, le=120)
     params: GenerationParams | None = None
+    narration: NarrationSettings | None = None
 
 
 class SceneInput(Base):
@@ -251,6 +325,52 @@ class ScenesGenerateRequest(Base):
     scene_ids: list[str] | None = None      # None → every scene that is not ready
     force: bool = False                     # regenerate even if ready
     merge: bool = True
+
+
+class PhraseInput(Base):
+    id: str | None = None
+    client_key: str | None = Field(None, max_length=64)    # echoed back in id_map so the UI can adopt new ids
+    text: str = Field("", max_length=4000)
+    caption_text: str | None = Field(None, max_length=4000)
+    engine_text: str | None = Field(None, max_length=4000)
+    pronunciation: list[PronunciationHint] = Field(default_factory=list, max_length=50)
+    pause_after_ms: int | None = Field(None, ge=0, le=20000)
+    profile_id: str | None = None
+    style_instruction: str = Field("", max_length=300)
+    seed: int | None = Field(None, ge=0, le=2**31 - 1)
+    trim_start_ms: int = Field(0, ge=0, le=600_000)
+    trim_end_ms: int = Field(0, ge=0, le=600_000)
+
+
+class NarrationSceneInput(Base):
+    id: str | None = None
+    client_key: str | None = Field(None, max_length=64)
+    title: str = Field("", max_length=120)
+    scene_key: str = Field("", max_length=64)
+    pause_after_ms: int | None = Field(None, ge=0, le=20000)
+    phrases: list[PhraseInput] = Field(default_factory=list)
+
+
+class StructureReplace(Base):
+    scenes: list[NarrationSceneInput]
+
+
+class NarrationGenerateRequest(Base):
+    phrase_ids: list[str] | None = None     # explicit selection always regenerates those phrases
+    force: bool = False                     # regenerate everything, even phrases whose audio is current
+
+
+class NarrationExportRequest(Base):
+    folder_name: str = Field("", max_length=80)
+    output: Literal["folder", "zip", "both"] = "folder"
+    include_segment_files: bool | None = None     # None → project setting
+    audio_format: Literal["wav", "mp3"] | None = None
+
+
+class SplitPhrasesRequest(Base):
+    script: str = Field(max_length=500_000)
+    group_by: Literal["headings", "paragraphs", "single"] = "headings"
+    max_phrase_chars: int = Field(160, ge=40, le=400)
 
 
 # ---------------------------------------------------------------- exports

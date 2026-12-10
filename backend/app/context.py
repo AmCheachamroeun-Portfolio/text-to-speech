@@ -17,6 +17,7 @@ from .services.generation import GenerationService
 from .services.history import HistoryService
 from .services.jobs import JobManager
 from .services.model_manager import ModelManager
+from .services.narration import NarrationService
 from .services.profiles import ProfileService
 from .services.projects import ProjectService
 from .services.pronunciation import PronunciationStore
@@ -41,6 +42,7 @@ class AppContext:
     pronunciation: PronunciationStore
     generation: GenerationService
     projects: ProjectService
+    narration: NarrationService
     history: HistoryService
     exports: ExportService
     datasets: DatasetService
@@ -104,6 +106,7 @@ def build_context(root: Path | None = None, engine: Engine | None = None) -> App
     pronunciation = PronunciationStore(paths.storage / "pronunciation.json")
     generation = GenerationService(paths, get_settings, eng, models, profiles, pronunciation, jobs)
     projects = ProjectService(paths, get_settings, generation, pronunciation, jobs)
+    narration = NarrationService(paths, get_settings, generation, pronunciation, jobs, projects)
     history = HistoryService(generation, projects)
     exports = ExportService(paths)
     datasets = DatasetService(paths.datasets)
@@ -111,7 +114,7 @@ def build_context(root: Path | None = None, engine: Engine | None = None) -> App
                                model_loaded=eng.is_loaded)
     models.training_active = lambda: training.is_running
     ctx = AppContext(paths, store, settings, eng, jobs, models, profiles, editor, pronunciation, generation, projects,
-                     history, exports, datasets, training, settings_problem=store.load_problem)
+                     narration, history, exports, datasets, training, settings_problem=store.load_problem)
     holder["ctx"] = ctx
     models.start_idle_watcher()
     return ctx

@@ -9,6 +9,18 @@
 * **Remotion**: the exported JSON/README was not rendered in Remotion.
 * Safari and Firefox were not tested; the interface was exercised in Chromium only.
 
+**Narration production (Phase 6)**
+* The generation pipeline for narration phrases is automatically tested with the fake engine only. **Real VoxCPM2 narration**
+  (voice consistency across phrases, Khmer quality, speed) is not verified: follow the checklist in [testing-report.md](testing-report.md).
+* Segment boundaries are measured clip boundaries including about 40 ms of natural lead-in/out; they are not word alignment.
+  The "speech" estimate is an amplitude threshold. No word timing exists.
+* Without a reference voice each phrase can differ in voice; use a cloned voice profile for narration.
+* MP3 export is approximate to a few ms relative to the WAV timeline (encoder padding); use WAV for exact timing.
+* The validator in this app is a port of Tech Video Studio's rules; TVS's own importer is the final authority
+  ([shared-schema.md](shared-schema.md)).
+* Legacy scene endpoints (`/projects/{id}/generate`, `/merge`, `/export`) refuse narration projects with a clear message;
+  use `/api/narration/...`.
+
 **By design / model limits**
 * No native speed or seed control: speed is FFmpeg post-processing, seed is best-effort.
 * No word-level timing. Subtitles are per segment (measured) or estimated; both are labelled.

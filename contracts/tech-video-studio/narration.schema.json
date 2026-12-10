@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tech-video-studio.local/schemas/narration.schema.json",
+  "title": "Tech Video Studio narration contract (timing.json), schema 1.x",
+  "description": "Structural rules of timing.json. Cross-field rules (ordering, overlaps, timestamps inside the audio, words inside their segment, contiguous scenes, ids that exist) cannot be written in JSON Schema and are enforced by the validator in src/lib/narration/validate.ts; they are listed in docs/NARRATION_FORMAT.md. All times are INTEGER milliseconds. Unknown properties are allowed so later 1.x versions can add fields.",
+  "type": "object",
+  "required": ["schemaVersion", "projectId", "title", "language", "audio", "segments"],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$",
+      "description": "major.minor.patch. This reader accepts every 1.x; a newer minor only produces a warning. Any other major is rejected."
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "maxLength": 64,
+      "description": "Lowercase slug. Becomes the folder name under public/videos/."
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "language": { "enum": ["km", "en", "mixed"], "description": "Main language of the narration. Use mixed for Khmer with English technical terms." },
+    "audio": {
+      "type": "object",
+      "required": ["file", "durationMs"],
+      "properties": {
+        "file": { "$ref": "#/$defs/packagePath", "pattern": "\\.(wav|mp3|WAV|MP3)$", "description": "The complete narration track, relative to the package folder. WAV or MP3." },
+        "durationMs": { "$ref": "#/$defs/positiveMs", "description": "Length of the audio file. Checked against the real file (warning above 40 ms difference, error above 250 ms)." },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "format": { "enum": ["wav", "mp3"], "description": "Must match the file extension." },
+            "sampleRateHz": { "type": "integer", "minimum": 1 },
+            "channels": { "type": "integer", "minimum": 1, "maximum": 8 },
+            "bitDepth": { "enum": [8, 16, 24, 32] },
+            "bitrateKbps": { "type": "integer", "minimum": 1 },
+            "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+            "synthetic": { "type": "boolean", "description": "True for test tones / placeholder audio. The studio then shows a warning." },
+            "generator": { "type": "string" }
+          }
+        }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/segment" },
+      "description": "Ordered by startMs, non-overlapping, ids unique, every endMs within audio.durationMs. Segments of one scene are consecutive."
+    },
+    "pauses": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pause" },
+      "description": "Silences inside the audio. They do not retime anything; they document the gaps so visuals can use them. Sorted, non-overlapping, outside every segment."
+    },
+    "generator": {
+      "type": "object",
+      "properties": { "name": { "type": "string" }, "version": { "type": "string" } },
+      "description": "Free information about the exporting tool. Never used for behaviour."
+    },
+    "extensions": { "type": "object", "description": "Free-form space for exporter-specific data. Ignored by this reader." }
+  },
+  "$defs": {
+    "ms": { "type": "integer", "minimum": 0, "maximum": 86400000, "description": "Integer milliseconds, at most 24 hours. Not seconds, not a fraction." },
+    "positiveMs": { "type": "integer", "minimum": 1, "maximum": 86400000 },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+    "packagePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^(?![A-Za-z]:)(?!/)(?!.*\\\\)(?!.*://)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)[^\\u0000-\\u001f]+$",
+      "description": "Relative path with forward slashes. No leading slash, no drive letter, no backslash, no URL, no empty, \".\" or \"..\" part."
+    },
+    "word": {
+      "type": "object",
+      "required": ["text", "startMs", "endMs"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1 },
+        "startMs": { "$ref": "#/$defs/ms" },
+        "endMs": { "$ref": "#/$defs/ms" }
+      },
+      "description": "Real, measured word timing only. Words are ordered, non-overlapping and inside the segment. Never estimate them."
+    },
+    "segment": {
+      "type": "object",
+      "required": ["id", "startMs", "endMs", "text"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "sceneId": { "$ref": "#/$defs/id", "description": "Scene this segment belongs to. Ids match the scene ids of the video config." },
+        "startMs": { "$ref": "#/$defs/ms" },
+        "endMs": { "$ref": "#/$defs/ms", "description": "Must be greater than startMs." },
+        "text": { "type": "string", "minLength": 1, "description": "Spoken text, Unicode NFC (a warning otherwise)." },
+        "captionText": { "type": "string", "minLength": 1, "description": "Shown instead of text when the caption should differ from what is spoken. Word highlighting is then off." },
+        "audioFile": { "$ref": "#/$defs/packagePath", "pattern": "\\.(wav|mp3|WAV|MP3)$", "description": "Optional per-segment clip, e.g. segments/001-intro.wav." },
+        "words": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/word" } },
+        "pronunciation": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["term", "spoken"],
+            "properties": { "term": { "type": "string", "minLength": 1 }, "spoken": { "type": "string", "minLength": 1 }, "note": { "type": "string" } }
+          },
+          "description": "How the voice engine pronounced a term. Informational; never shown."
+        }
+      }
+    },
+    "pause": {
+      "type": "object",
+      "required": ["startMs", "endMs"],
+      "properties": {
+        "startMs": { "$ref": "#/$defs/ms" },
+        "endMs": { "$ref": "#/$defs/ms", "description": "Must be greater than startMs." },
+        "reason": { "type": "string" },
+        "afterSegmentId": { "$ref": "#/$defs/id", "description": "Must be the id of an existing segment." }
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "sourceRepository": "https://github.com/AmCheachamroeun-Portfolio/tech-video-studio",
+  "sourceCommit": "5b412f6b60513aa3ed2712767f53c2f06bec172c",
+  "sourceCommitMessage": "voice json",
+  "sourceCommitDate": "2026-12-10",
+  "schemaFile": "schemas/narration.schema.json",
+  "schemaVersion": "1.0.0",
+  "schemaSha256": "87c9aeb41f97ecda34a740c043af2d574eefe44dc9c1a3b7439bfa686dcfe275",
+  "copiedFiles": {
+    "narration.schema.json": "schemas/narration.schema.json (byte-identical copy; never edit)",
+    "reference/NARRATION_FORMAT.md": "docs/NARRATION_FORMAT.md (read-only snapshot)",
+    "reference/VOICE_STUDIO_INTEGRATION.md": "docs/VOICE_STUDIO_INTEGRATION.md (read-only snapshot)"
+  },
+  "authoritativeValidator": "src/lib/narration/validate.ts, src/lib/narration/package.ts (in the Tech Video Studio repository)",
+  "importCommand": "npm run narration:import -- <package-folder-or-zip> --dry-run"
+}

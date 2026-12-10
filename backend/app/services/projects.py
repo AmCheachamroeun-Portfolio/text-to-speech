@@ -62,6 +62,7 @@ class ProjectService:
         self.pronunciation = pronunciation
         self.jobs = jobs
         jobs.register("scenes", self._run_scenes, lane="heavy")
+        self.narration: Any = None          # NarrationService, set by the application context
 
     # ------------------------------------------------------------------ storage
     def dir(self, project_id: str) -> Path:
@@ -98,6 +99,8 @@ class ProjectService:
 
     # ------------------------------------------------------------------ create / edit
     def create(self, data: ProjectCreate) -> Project:
+        if data.kind == "narration" and self.narration is not None:
+            return self.narration.create(data)
         now = utcnow_iso()
         pid = new_id("proj")
         scenes: list[Scene] = []
@@ -139,8 +142,13 @@ class ProjectService:
         self.save(p)
         return self.get(project_id)
 
+    def _scenes_only(self, p: Project) -> None:
+        if p.kind == "narration":
+            raise ValidationFailed("This is a narration project.", hint="Use the phrase-level narration tools for it.")
+
     def replace_scenes(self, project_id: str, data: ScenesReplace) -> Project:
         p = self.get(project_id, refresh=False)
+        self._scenes_only(p)
         existing = {s.id: s for s in p.scenes}
         new_scenes: list[Scene] = []
         for i, inp in enumerate(data.scenes, 1):
@@ -187,6 +195,10 @@ class ProjectService:
         return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
 
     def _refresh_status(self, p: Project) -> None:
+        if p.kind == "narration":
+            if self.narration is not None:
+                self.narration.refresh(p)
+            return
         for s in p.scenes:
             audio_file = self.dir(p.id) / "scenes" / f"{s.id}.wav"
             if not s.text.strip():
@@ -210,6 +222,7 @@ class ProjectService:
     # ------------------------------------------------------------------ generate
     def submit_generate(self, project_id: str, req: ScenesGenerateRequest) -> dict[str, Any]:
         p = self.get(project_id)
+        self._scenes_only(p)
         if not any(s.text.strip() for s in p.scenes):
             raise ValidationFailed("There is no scene text to generate.")
         if req.scene_ids:
@@ -305,6 +318,7 @@ class ProjectService:
 
     # ------------------------------------------------------------------ merge / timeline
     def timeline(self, p: Project) -> Timeline:
+        self._scenes_only(p)
         scenes = [s for s in p.scenes if s.text.strip()]
         timings: list[SceneTiming] = []
         sr: int | None = None
@@ -328,6 +342,7 @@ class ProjectService:
 
     def merge(self, project_id: str) -> Project:
         p = self.get(project_id, refresh=False)
+        self._scenes_only(p)
         tl = self.timeline(p)
         parts: list[np.ndarray] = []
         for t in tl.scenes:
@@ -359,7 +374,7 @@ class ProjectService:
     def narration_outdated(self, p: Project) -> bool:
         """True when the merged narration no longer matches the script: a scene's text changed (so it is stale, empty
         or failed), or the scene audio / pauses changed since the last merge."""
-        if not p.narration_file:
+        if p.kind == "narration" or not p.narration_file:
             return False
         if any(s.text.strip() and s.status != "ready" for s in p.scenes):
             return True
@@ -389,5 +404,5 @@ class ProjectService:
 
     def require_not_running(self, project_id: str) -> None:
         for j in self.jobs.list(active_only=True):
-            if j.kind == "scenes" and j.request.get("project_id") == project_id:
+            if j.kind in ("scenes", "narration") and j.request.get("project_id") == project_id:
                 raise Conflict("Scenes are being generated for this project.", hint="Wait for the job to finish or cancel it.")

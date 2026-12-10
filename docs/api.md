@@ -2,7 +2,7 @@
 
 The backend exposes a JSON API under `/api` on `http://127.0.0.1:8000`. It is for this app's interface; it is not a public
 service and has no authentication (it only listens on this computer). Interactive docs while the app runs:
-**http://localhost:8000/api/docs**. This table was generated from the app's own OpenAPI schema (106 operations).
+**http://localhost:8000/api/docs**. This table was generated from the app's own OpenAPI schema (120 operations).
 
 Errors always look like `{"error": {"code", "message", "hint", "details"}}`. Destructive calls need `?confirm=true`.
 Live job updates: `GET /api/jobs/stream` (Server-Sent Events).
@@ -64,6 +64,20 @@ Live job updates: `GET /api/jobs/stream` (Server-Sent Events).
 | POST | `/api/models/load` | Models Load |
 | POST | `/api/models/test` | Models Test |
 | POST | `/api/models/unload` | Models Unload |
+| GET | `/api/narration/contract` | Contract Info |
+| GET | `/api/narration/projects/{project_id}/audio` | Full Audio |
+| GET | `/api/narration/projects/{project_id}/captions.{fmt}` | Captions |
+| POST | `/api/narration/projects/{project_id}/export` | Export |
+| POST | `/api/narration/projects/{project_id}/generate` | Generate |
+| POST | `/api/narration/projects/{project_id}/import` | Import Script |
+| GET | `/api/narration/projects/{project_id}/phrases/{phrase_id}/audio` | Phrase Audio |
+| GET | `/api/narration/projects/{project_id}/pronunciation` | Pronunciation |
+| PUT | `/api/narration/projects/{project_id}/settings` | Put Settings |
+| PUT | `/api/narration/projects/{project_id}/structure` | Put Structure |
+| GET | `/api/narration/projects/{project_id}/timeline` | Timeline |
+| POST | `/api/narration/projects/{project_id}/validate` | Validate |
+| GET | `/api/narration/projects/{project_id}/waveform` | Waveform |
+| POST | `/api/narration/split` | Split |
 | GET | `/api/profiles` | List Profiles |
 | POST | `/api/profiles` | Create Profile |
 | POST | `/api/profiles/from-editor` | Profile From Editor |

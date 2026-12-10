@@ -1,0 +1,78 @@
+# AGENTS.md: guide for AI coding agents
+
+This is the canonical guide. `CLAUDE.md` and `GEMINI.md` point here. Read it, then `PROGRESS.md` (what is done, what is
+not, what to do next) before changing anything.
+
+## What this project is
+
+Voice Cloning Studio: a **local-only** text-to-speech and voice-cloning app (VoxCPM2). React + Vite + strict TypeScript +
+Tailwind frontend, FastAPI backend, JSON files and local audio files for storage. One server process serves the UI and runs
+the model. Batch Studio has two project kinds: classic **scenes**, and **narration** (phrase-level production that exports
+packages for Tech Video Studio).
+
+## Hard rules
+
+* No authentication, database, cloud service, paid API or telemetry. Bind to 127.0.0.1 only. Do not add dependencies
+  without a clear need.
+* **Never modify Tech Video Studio** from here. `contracts/tech-video-studio/narration.schema.json` is a byte-identical
+  copy: never edit it; replace it only by copying a new TVS version and updating `SOURCE.json`
+  ([docs/shared-schema.md](docs/shared-schema.md)).
+* **No automatic git commit, push or deployment.** The user does that.
+* No destructive cleanup of the user's data (`storage/`, `exports/`, `models/`). Deleting needs explicit confirmation.
+* Never fake audio in the app. `FakeEngine` (tests, `tests/ui_harness.py`) is test-only and its output is labelled
+  synthetic (`audio.metadata.synthetic = true`). Do not claim real-voice quality from fake-engine tests.
+* Honesty: say what was verified and what was not. Real VoxCPM2 inference is verified only by the user's manual checklist.
+* Do not generate or commit the actual "CSR vs SSR" narration; it is the user's content.
+* Never put private data (voice profile ids/names, reference recordings, local paths) into exported packages.
+
+## Layout
+
+```
+backend/app/
+  schemas.py            all pydantic models (Project, Scene, Phrase, NarrationSettings, requests)
+  routers/              HTTP: voice.py, projects.py (classic), narration.py (phrase level), training.py, system.py
+  services/
+    narration.py          NarrationService: structure, hashing/state, generation job, preview, export orchestration
+    narration_timeline.py exact integer-sample timeline; ms/SRT/VTT/JSON pieces. THE source of timing truth
+    narration_audio.py    clip loading, trim/fade, assembly, loudness gain, write-and-read-back
+    narration_export.py   writes the package folder from a timeline
+    narration_contract.py schema + cross-field rules + package/ZIP/privacy validation (port of TVS validate.ts)
+    narration_text.py     script → scenes/phrases, export-id slugs
+    generation.py         shared VoxCPM2 pipeline (synthesize_script), reused for phrases
+    projects.py jobs.py engine.py ...
+frontend/src/pages/NarrationWorkspace.tsx, components/NarrationTimeline.tsx, lib/narration.ts
+contracts/tech-video-studio/   schema copy + provenance
+scripts/                       test.sh, verify-tvs-import.sh, verify-real-inference.sh, ...
+```
+
+## Timing invariants (do not break)
+
+1. All timeline arithmetic is on integer **sample counts**. A millisecond value is derived from an *absolute* sample position
+   with `ms_at()` (round half up) and never accumulated. Exported audio, `timing.json`, SRT and VTT are built from one
+   `Timeline`.
+2. Segment times are clip boundaries (measured). Speech start/end is an amplitude estimate and is not exported. Word timing
+   does not exist and must never be invented.
+3. A phrase is "ready" only if `input_hash` equals the hash of its current inputs (spoken text, voice, params, reference
+   take, **engine name**). Caption, pause and trim are not inputs.
+4. Phrase ids are `pNNN`, assigned from `next_phrase_number`, never reused.
+5. Clips are written, read back and verified before replacing earlier audio.
+
+## Commands
+
+```bash
+./scripts/test.sh                 # ruff, pytest, tsc, eslint, vitest, build
+cd backend && .venv/bin/python -m pytest -q
+cd backend && .venv/bin/ruff check app tests
+cd frontend && npx tsc --noEmit && npm run lint && npm test
+TVS_DIR=/path/to/tech-video-studio backend/.venv/bin/python -m pytest backend/tests/test_tvs_importer.py   # real importer
+python backend/tests/ui_harness.py /tmp/data 8011   # app with the FAKE engine for browser checks
+```
+
+## Conventions
+
+* Python: type hints everywhere, ruff clean (line length 140), errors are `AppError` subclasses with an actionable `hint`.
+* TypeScript: strict, no `any`, ESLint `--max-warnings 0`. Interface style: Apple-inspired, calm, existing components in
+  `components/ui.tsx`; Khmer text uses the `khmer` class (Kantumruy Pro).
+* Every new behaviour gets a test. Update `PROGRESS.md` and the docs in the same change.
+* New narration API surface goes in `routers/narration.py` under `/api/narration`; do not change classic endpoints'
+  behaviour (they refuse narration projects with a clear message).

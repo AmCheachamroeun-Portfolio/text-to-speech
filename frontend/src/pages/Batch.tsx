@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, errorMessage, url } from "@/api/client";
 import { keys, useProfiles } from "@/api/queries";
-import type { GenerationParams, JobSummary, Project, ProjectListItem, SubtitleCue, Timeline } from "@/api/types";
+import type { JobSummary, Project, ProjectListItem, SubtitleCue, Timeline } from "@/api/types";
 import { AccuracyBadge, CueTable } from "@/components/GenerationResult";
 import { ModelGate } from "@/components/ModelGate";
-import { defaultParams, ParamsPanel } from "@/components/ParamsPanel";
+import { ProjectVoice } from "@/components/ProjectVoice";
 import { Waveform } from "@/components/Waveform";
+import { NarrationWorkspace } from "./NarrationWorkspace";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorNotice, Field, Notice, PageHeader, Select, Spinner, Tabs, TextArea, TextInput } from "@/components/ui";
 import { formatDuration, hasKhmer, relativeTime } from "@/lib/format";
 import { useJobs } from "@/store/jobs";
@@ -16,7 +17,15 @@ import { useUi } from "@/store/ui";
 
 export function BatchPage() {
   const { projectId } = useParams();
-  return projectId ? <ProjectWorkspace projectId={projectId} /> : <ProjectList />;
+  return projectId ? <ProjectSwitch projectId={projectId} /> : <ProjectList />;
+}
+
+/** Classic scene projects and phrase-level narration projects share the list but have different workspaces. */
+function ProjectSwitch({ projectId }: { projectId: string }) {
+  const q = useQuery({ queryKey: ["project", projectId], queryFn: () => api.get<Project>(`/projects/${projectId}`) });
+  if (q.isLoading) return <Spinner />;
+  if (q.error || !q.data) return <ErrorNotice error={q.error} />;
+  return q.data.kind === "narration" ? <NarrationWorkspace projectId={projectId} /> : <ProjectWorkspace projectId={projectId} />;
 }
 
 // ---------------------------------------------------------------------------------------------- list
@@ -28,17 +37,29 @@ function ProjectList() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [script, setScript] = useState("");
-  const [split, setSplit] = useState<"paragraphs" | "lines" | "headings" | "none">("paragraphs");
+  const [split, setSplit] = useState<"paragraphs" | "lines" | "headings" | "none">("headings");
+  const [kind, setKind] = useState<"scenes" | "narration">("narration");
+  const [language, setLanguage] = useState<"km" | "en" | "mixed">("mixed");
   const [preview, setPreview] = useState<{ title: string; text: string }[]>([]);
 
   useEffect(() => {
     if (!script.trim()) { setPreview([]); return; }
-    const t = setTimeout(() => { api.post<{ scenes: { title: string; text: string }[] }>("/scripts/split", { script, mode: split }).then((r) => setPreview(r.scenes)).catch(() => setPreview([])); }, 350);
+    const t = setTimeout(() => {
+      if (kind === "narration") {
+        const group_by = split === "headings" ? "headings" : split === "none" ? "single" : "paragraphs";
+        api.post<{ scenes: { title: string; phrases: string[] }[] }>("/narration/split", { script, group_by, max_phrase_chars: 160 })
+          .then((r) => setPreview(r.scenes.map((s) => ({ title: s.title, text: s.phrases.join(" · ") })))).catch(() => setPreview([]));
+      } else {
+        api.post<{ scenes: { title: string; text: string }[] }>("/scripts/split", { script, mode: split }).then((r) => setPreview(r.scenes)).catch(() => setPreview([]));
+      }
+    }, 350);
     return () => clearTimeout(t);
-  }, [script, split]);
+  }, [script, split, kind]);
 
   const create = useMutation({
-    mutationFn: () => api.post<Project>("/projects", { name: name.trim(), script, split }),
+    mutationFn: () => api.post<Project>("/projects", kind === "narration"
+      ? { name: name.trim(), script, kind, language, group_by: split === "headings" ? "headings" : split === "none" ? "single" : "paragraphs" }
+      : { name: name.trim(), script, split }),
     onSuccess: (p) => { void qc.invalidateQueries({ queryKey: keys.projects }); navigate(`/batch/${p.id}`); },
     onError: (e) => { const m = errorMessage(e); toast({ kind: "error", title: m.message, body: m.hint ?? undefined }); },
   });
@@ -50,11 +71,15 @@ function ProjectList() {
         <Card title="New project" className="mb-6">
           <div className="grid grid-cols-5 gap-6">
             <div className="col-span-3 space-y-4">
+              <Field label="Project type" htmlFor="b-kind" hint={kind === "narration" ? "Phrase-by-phrase narration with exact timing, ready for Tech Video Studio." : "Whole scenes, merged into one narration with a Remotion package."}>
+                <Select id="b-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="narration">Narration for video (phrases + Tech Video Studio export)</option><option value="scenes">Scene project (classic)</option></Select>
+              </Field>
+              {kind === "narration" && <Field label="Narration language" htmlFor="b-lang"><Select id="b-lang" value={language} onChange={(e) => setLanguage(e.target.value as typeof language)}><option value="mixed">Mixed Khmer + English</option><option value="km">Khmer</option><option value="en">English</option></Select></Field>}
               <Field label="Project name" htmlFor="b-name"><TextInput id="b-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="Episode 12 narration" /></Field>
               <Field label="Script" htmlFor="b-script" hint="Optional now. You can add or edit scenes later.">
                 <TextArea id="b-script" rows={9} value={script} onChange={(e) => setScript(e.target.value)} className={hasKhmer(script) ? "khmer" : ""} placeholder={"# Intro\nWelcome to the video…\n\n# Part one\n…"} />
               </Field>
-              <Field label="Split into scenes by" htmlFor="b-split">
+              <Field label="Split into scenes by" htmlFor="b-split" hint={kind === "narration" ? "Each scene is then split into phrases, one per sentence." : undefined}>
                 <Select id="b-split" value={split} onChange={(e) => setSplit(e.target.value as typeof split)}>
                   <option value="paragraphs">Blank lines (paragraphs)</option><option value="headings">Headings (# Title)</option><option value="lines">Every line</option><option value="none">One scene</option>
                 </Select>
@@ -75,7 +100,7 @@ function ProjectList() {
           {list.data?.items.map((p) => (
             <li key={p.id}><Link to={`/batch/${p.id}`} className="block rounded-2xl border border-line bg-surface p-4 shadow-card transition-colors hover:bg-raised">
               <p className="truncate text-[14px] font-semibold">{p.name}</p>
-              <p className="mt-1 text-xs text-muted">{p.ready}/{p.scenes} scenes ready{p.narration_duration_s ? ` · ${formatDuration(p.narration_duration_s)}` : ""}</p>
+              <p className="mt-1 text-xs text-muted">{p.kind === "narration" ? <><Badge tone="accent">Narration</Badge> {p.ready}/{p.phrases ?? 0} phrases ready</> : <>{p.ready}/{p.scenes} scenes ready</>}{p.narration_duration_s ? ` · ${formatDuration(p.narration_duration_s)}` : ""}</p>
               <p className="mt-0.5 text-xs text-faint">{relativeTime(p.updated_at)}</p>
             </Link></li>
           ))}
@@ -209,25 +234,6 @@ function SceneBadge({ status }: { status: "empty" | "stale" | "ready" | "failed"
   const map = { ready: ["ok", "Ready"], stale: ["warn", "Needs update"], failed: ["bad", "Failed"], empty: ["neutral", "Not generated"] } as const;
   const [tone, label] = map[status];
   return <Badge tone={tone}>{label}</Badge>;
-}
-
-function ProjectVoice({ project, profiles, saving, onSave }: { project: Project; profiles: import("@/api/types").VoiceProfile[]; saving: boolean; onSave: (p: { default_profile_id?: string | null; params?: GenerationParams; scene_pause_ms?: number }) => void }) {
-  const [params, setParams] = useState<GenerationParams>(() => ({ ...defaultParams(), ...project.params, profile_id: project.default_profile_id ?? project.params.profile_id }));
-  const [pause, setPause] = useState(project.scene_pause_ms);
-  return (
-    <div className="grid grid-cols-5 gap-6">
-      <Card title="Voice for every scene" className="col-span-3">
-        <ParamsPanel params={params} onChange={setParams} profiles={profiles} />
-        <div className="mt-5 flex items-center gap-3"><Button variant="primary" busy={saving} onClick={() => onSave({ params, default_profile_id: params.profile_id })}>Save voice settings</Button><span className="text-xs text-muted">Changing the voice marks all scenes as needing an update.</span></div>
-      </Card>
-      <Card title="Between scenes" className="col-span-2">
-        <Field label="Default pause after each scene (ms)" htmlFor="pp" hint="A scene can override this in the Scenes tab.">
-          <TextInput id="pp" type="number" min={0} max={20000} step={100} value={pause} onChange={(e) => setPause(Math.max(0, Number(e.target.value) || 0))} />
-        </Field>
-        <div className="mt-3"><Button size="sm" onClick={() => onSave({ scene_pause_ms: pause })} disabled={pause === project.scene_pause_ms}>Save pause</Button></div>
-      </Card>
-    </div>
-  );
 }
 
 function TimelineView({ project, onMerge, merging, onFps }: { project: Project; onMerge: () => void; merging: boolean; onFps: (fps: number) => void }) {

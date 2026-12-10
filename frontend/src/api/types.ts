@@ -73,21 +73,39 @@ export interface VoiceProfile {
   active_reference: ReferenceTake | null; has_transcript: boolean; warnings?: string[];
 }
 
+export type PhraseState = "empty" | "pending" | "queued" | "generating" | "ready" | "outdated" | "failed";
+export interface PronunciationHint { term: string; spoken: string; case_sensitive: boolean; whole_word: boolean }
+export interface Phrase {
+  id: string; text: string; caption_text: string | null; engine_text: string | null; pronunciation: PronunciationHint[];
+  pause_after_ms: number | null; profile_id: string | null; style_instruction: string; seed: number | null;
+  trim_start_ms: number; trim_end_ms: number; audio_file: string | null; sample_rate: number | null; frames: number | null;
+  engine_name: string | null; synthetic: boolean; generated_at: string | null; generation_seconds: number | null;
+  peak_dbfs: number | null; error: string | null; state: PhraseState;
+}
 export interface Scene {
   id: string; order: number; text: string; title: string; profile_id: string | null;
   style_instruction: string; audio_file: string | null; duration_s: number | null;
   status: "empty" | "stale" | "ready" | "failed"; error: string | null;
   pause_after_ms: number | null; segments: SegmentRecord[];
+  scene_key: string; phrases: Phrase[];
+}
+export type NarrationLanguage = "km" | "en" | "mixed";
+export interface NarrationSettings {
+  language: NarrationLanguage; export_id: string; phrase_pause_ms: number; lead_silence_ms: number; trail_silence_ms: number;
+  loudness_target_lufs: number | null; bit_depth: 16 | 24; audio_format: "wav" | "mp3"; mp3_bitrate_kbps: number;
+  include_segment_files: boolean;
 }
 export interface Project {
-  id: string; name: string; default_profile_id: string | null; params: GenerationParams;
+  id: string; name: string; kind: "scenes" | "narration"; default_profile_id: string | null; params: GenerationParams;
   scene_pause_ms: number; fps: number; scenes: Scene[];
   narration_file: string | null; narration_duration_s: number | null;
   narration_outdated: boolean; running: boolean; subtitle_cues_manual: SubtitleCue[] | null;
+  narration: NarrationSettings; phrase_stats?: Record<string, number>; id_map?: Record<string, string>;
   created_at: string; updated_at: string;
 }
 export interface ProjectListItem {
-  id: string; name: string; scenes: number; ready: number; updated_at: string; narration_duration_s: number | null;
+  id: string; name: string; kind: "scenes" | "narration"; scenes: number; phrases?: number; ready: number; updated_at: string;
+  narration_duration_s: number | null;
 }
 export interface TimelineScene {
   id: string; order: number; title: string; start_s: number; end_s: number; duration_s: number; pause_after_s: number;
@@ -173,4 +191,33 @@ export interface DashboardData {
   profile_count: number; default_profile_id: string | null;
   storage_bytes: Record<string, number>; disk: HardwareInfo["disk"];
   active_jobs: JobSummary[]; recent_exports: ExportItem[];
+}
+
+// ---- narration production
+export interface NarrationEntry {
+  id: string; index: number; scene_id: string; scene_key: string; state: PhraseState; text: string; caption_text: string | null;
+  start_ms: number; end_ms: number; start_sample: number; end_sample: number; samples: number; duration_ms: number;
+  pause_after_ms: number; pause_kind: "phrase" | "scene"; trim_start_ms: number; trim_end_ms: number; clip_ms: number;
+  synthetic: boolean; speech_start_ms: number | null; speech_end_ms: number | null;
+}
+export interface NarrationTimeline {
+  sample_rate: number | null; total_ms: number; total_samples: number; complete: boolean; lead_ms?: number; trail_ms?: number;
+  entries: NarrationEntry[]; missing: { id: string; state: PhraseState; scene_id: string }[];
+  scenes: { id: string; key: string; title: string; phrase_ids: string[]; start_ms: number | null; end_ms: number | null }[];
+  signature: string | null; synthetic: boolean; accuracy: Record<string, string>; states: Record<string, number>; can_export: boolean;
+}
+export interface ValidationIssue { severity: "error" | "warning"; code: string; path: string; message: string }
+export interface ValidationReport {
+  ok: boolean; errors: ValidationIssue[]; warnings: ValidationIssue[]; checks: { name: string; ok: boolean; detail: string }[];
+  contract?: { schema_version: string; schema_sha256: string; source_commit: string };
+}
+export interface NarrationExportResult {
+  folder: string | null; path: string; zip: string | null; files: string[]; duration_ms: number; segments: number;
+  sample_rate: number; audio_file: string; synthetic: boolean; loudness: Record<string, unknown> | null;
+  validation: ValidationReport; contract: { schema_version: string; schema_sha256: string; source_commit: string };
+  import_command: string; import_note: string;
+}
+export interface PhraseText {
+  id: string; text: string; caption_text: string; spoken_text: string; spoken_source: string;
+  applied: { term: string; spoken: string; source: string }[]; unresolved_terms: string[];
 }

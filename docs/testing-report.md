@@ -50,6 +50,36 @@ test plumbing. **None of the following has been verified by running the real thi
 * fine-tuning end to end
 * rendering the exported package in Remotion
 
+## Phase 6: narration production and Tech Video Studio export
+
+Last full run of `./scripts/test.sh`: lint clean, **163 backend tests passed** (5 more are opt-in and skipped by default),
+**34 frontend tests passed**, production build OK.
+
+| Area | What was checked | Result |
+| --- | --- | --- |
+| Timing drift | 30 / 60 / 120 / 180 s timelines at 24 000, 44 100 and 48 000 Hz; every boundary is computed from absolute sample positions | Zero drift; clip lengths sum exactly to the track |
+| Staleness and ids | Editing spoken text marks only that phrase outdated; caption, pause and trim edits do not; ids are never reused; `client_key` / `id_map` stops duplicate phrases during autosave | Pass |
+| Generation | Failed phrase does not stop the others; cancel keeps finished phrases; one narration job at a time per project | Pass |
+| Audio | WAV and MP3 written then read back; loudness gain never exceeds a -1 dBFS peak and does not change duration | Pass |
+| Contract | Schema 1.0.0 copy is byte-identical to the Tech Video Studio source (SHA-256 `87c9aeb4...`); bad packages, unsafe ZIPs and privacy markers are rejected; a failed export is deleted | Pass |
+| Real TVS importer | `TVS_DIR=/tmp/tvs-verify` (a read-only checkout of Tech Video Studio, not modified): folder with and without segment clips, ZIP, MP3, mixed Khmer and English text | Accepted by `--dry-run`; a tampered package was rejected |
+| Browser | Real-browser pass (Playwright, fake engine): create, split, edit, generate, timeline, export, validation panel | Passed, no console errors |
+| Performance | 150 phrases (about 7.3 min of fake-engine audio): generate 7.1 s, timeline 0.03 s, waveform 0.35 s, project read 0.02 s, export (folder and ZIP with clips) 6.1 s | Fast; fake audio only, real model speed will be much slower |
+
+**Not proven:** the tests use the labelled fake engine (tones). They show timing, packaging and the contract are correct. They
+do not show that VoxCPM2 produces good Khmer or English narration, and exports made from test audio are flagged
+`synthetic: true`. The CSR vs SSR narration was deliberately not generated.
+
+### Manual checklist: narration with the real voice (on your Mac)
+
+1. Complete steps 1-5 of the checklist below first (model installed, a voice profile created).
+2. Batch Studio → New → **Narration** → paste a short script with 3 scenes → Split.
+3. Choose your voice profile → **Generate all**. Listen to each phrase; regenerate any that sound wrong.
+4. Edit one phrase's spoken text: only that phrase should turn "outdated".
+5. Play the full preview and watch the subtitles; they should stay aligned to the end.
+6. **Export for Tech Video Studio** → the validation panel should show no errors and no "synthetic" flag.
+7. Run `./scripts/verify-tvs-import.sh` (uses a Tech Video Studio checkout without changing it). It should accept the package.
+
 ## `./start.sh` startup script
 
 Tested by running the real script in a Linux sandbox (bash 5.2, **not** macOS, so bash 3.2 and `open`/`lsof` behaviour on

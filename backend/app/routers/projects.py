@@ -25,7 +25,10 @@ def _project_out(ctx: AppContext, project_id: str) -> dict[str, Any]:
     p = ctx.projects.get(project_id)
     out = p.model_dump(mode="json")
     out["narration_outdated"] = ctx.projects.narration_outdated(p)
-    out["running"] = any(j.kind == "scenes" and j.request.get("project_id") == p.id for j in ctx.jobs.list(active_only=True))
+    out["running"] = any(j.kind in ("scenes", "narration") and j.request.get("project_id") == p.id
+                         for j in ctx.jobs.list(active_only=True))
+    if p.kind == "narration":
+        out["phrase_stats"] = ctx.narration.stats(p)
     return out
 
 
@@ -47,9 +50,17 @@ def split_script(body: ScriptSplit) -> dict[str, Any]:
 @router.get("/projects")
 def list_projects(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     items, problems = ctx.projects.list()
-    return {"items": [{"id": p.id, "name": p.name, "scenes": len(p.scenes),
-                       "ready": sum(1 for s in p.scenes if s.status == "ready"), "updated_at": p.updated_at,
-                       "narration_duration_s": p.narration_duration_s} for p in items], "problems": problems}
+    def row(p: Any) -> dict[str, Any]:
+        if p.kind == "narration":
+            phrases = [ph for s in p.scenes for ph in s.phrases if ph.state != "empty"]
+            return {"id": p.id, "name": p.name, "kind": p.kind, "scenes": len(p.scenes), "phrases": len(phrases),
+                    "ready": sum(1 for ph in phrases if ph.state == "ready"), "updated_at": p.updated_at,
+                    "narration_duration_s": p.narration_duration_s}
+        return {"id": p.id, "name": p.name, "kind": p.kind, "scenes": len(p.scenes),
+                "ready": sum(1 for s in p.scenes if s.status == "ready"), "updated_at": p.updated_at,
+                "narration_duration_s": p.narration_duration_s}
+
+    return {"items": [row(p) for p in items], "problems": problems}
 
 
 @router.post("/projects")
@@ -116,6 +127,7 @@ def narration_audio(project_id: str, ctx: AppContext = Depends(get_ctx)) -> File
 @router.get("/projects/{project_id}/timeline")
 def timeline(project_id: str, fps: int | None = Query(None, ge=1, le=120), ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     p = ctx.projects.get(project_id)
+    ctx.projects._scenes_only(p)  # noqa: SLF001
     tl = ctx.projects.timeline(p)
     use_fps = fps or p.fps
     sr = tl.sample_rate
@@ -134,6 +146,7 @@ def timeline(project_id: str, fps: int | None = Query(None, ge=1, le=120), ctx: 
 @router.get("/projects/{project_id}/subtitles")
 def project_subtitles(project_id: str, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     p = ctx.projects.get(project_id)
+    ctx.projects._scenes_only(p)  # noqa: SLF001
     cues = ctx.projects.cues(p)
     return {"cues": [c.model_dump(mode="json") for c in cues],
             "accuracy": "manual" if p.subtitle_cues_manual else "measured-segment",
@@ -159,6 +172,7 @@ def reset_project_subtitles(project_id: str, ctx: AppContext = Depends(get_ctx))
 @router.get("/projects/{project_id}/subtitles.{fmt}")
 def project_subtitles_file(project_id: str, fmt: Literal["srt", "vtt", "json"], ctx: AppContext = Depends(get_ctx)) -> PlainTextResponse:
     p = ctx.projects.get(project_id)
+    ctx.projects._scenes_only(p)  # noqa: SLF001
     cues = ctx.projects.cues(p)
     if fmt == "srt":
         body, mime = to_srt(cues), "application/x-subrip"
@@ -175,6 +189,7 @@ def project_subtitles_file(project_id: str, fmt: Literal["srt", "vtt", "json"], 
 def export_project(project_id: str, body: ExportRequest, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     ctx.projects.require_not_running(project_id)
     p = ctx.projects.get(project_id)
+    ctx.projects._scenes_only(p)  # noqa: SLF001
     tl = ctx.projects.timeline(p)   # raises with a clear message if a scene has no audio
     scenes: list[ExportScene] = []
     for t in tl.scenes:

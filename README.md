@@ -120,7 +120,7 @@ only the test generation on the Models page is.
 
 Honesty matters more than a long feature list.
 
-**Verified by automated tests** (backend 120 tests, frontend 22 tests, lint, type checks and production build all
+**Verified by automated tests** (see the exact counts in [docs/testing-report.md](docs/testing-report.md); backend and frontend tests, lint, type checks and production build all
 pass; see [docs/testing-report.md](docs/testing-report.md)): the web interface, API, job system, exports, security
 checks, and the `./start.sh` behaviours listed in the testing report (first run, normal run, `--check`, `--dev`, port
 conflicts, already running, missing tools, backend crash, paths with spaces, Ctrl+C and signal shutdown with no
@@ -151,9 +151,18 @@ More in [docs/known-limitations.md](docs/known-limitations.md).
 
 Full list: [docs/troubleshooting.md](docs/troubleshooting.md).
 
+## Narration for video (Tech Video Studio)
+
+Batch Studio → **New project** → *Narration for video*. Paste a script, it becomes scenes and phrases; generate, fix or
+retry single phrases, check the timeline, then **Export for Tech Video Studio**. The export is a folder or ZIP with
+`timing.json`, the narration audio and matching captions, validated against Tech Video Studio's contract before success is
+shown. Timing is exact (no drift); there is no word-level timing. Details: [docs/narration-production.md](docs/narration-production.md)
+and [docs/tech-video-studio-export.md](docs/tech-video-studio-export.md). To run Tech Video Studio's own importer on an export:
+`./scripts/verify-tvs-import.sh /path/to/tech-video-studio`.
+
 ## Other pages
 
-Dashboard, Voice Profiles, Batch Studio (many scenes, subtitles, Remotion package), Audio Editor, History, Fine-tuning
+Dashboard, Voice Profiles, Batch Studio (classic scenes with a Remotion package, or **phrase-level narration for Tech Video Studio**), Audio Editor, History, Fine-tuning
 (optional, NVIDIA CUDA only) and Settings are described in the docs below. They are secondary to the core
 text-to-speech and cloning flow above.
 
@@ -162,7 +171,9 @@ text-to-speech and cloning flow above.
 [Concepts](docs/concepts.md) · [Architecture](docs/architecture.md) · [Install (macOS)](docs/install-macos.md) ·
 [Hardware](docs/hardware.md) · [Model setup](docs/model-setup.md) · [Text to Speech guide](docs/tts-guide.md) ·
 [Cloning guide](docs/cloning-guide.md) · [Reference recording tips](docs/reference-recording.md) ·
-[Fine-tuning](docs/finetuning.md) · [Exports and Remotion](docs/exports-remotion.md) · [API](docs/api.md) ·
+[Fine-tuning](docs/finetuning.md) · [Exports and Remotion](docs/exports-remotion.md) ·
+[Narration production](docs/narration-production.md) · [Export for Tech Video Studio](docs/tech-video-studio-export.md) ·
+[Shared schema](docs/shared-schema.md) · [API](docs/api.md) ·
 [Troubleshooting](docs/troubleshooting.md) · [Known limitations](docs/known-limitations.md) ·
 [Testing report](docs/testing-report.md) · [Licenses and responsible use](docs/licenses.md)
 
