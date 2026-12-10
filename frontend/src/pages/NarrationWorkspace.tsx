@@ -5,10 +5,12 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, errorMessage, url } from "@/api/client";
 import { keys, useProfiles } from "@/api/queries";
 import type { JobSummary, NarrationExportResult, NarrationSettings, PhraseText, Project, ValidationReport } from "@/api/types";
-import { ModelGate } from "@/components/ModelGate";
+import { EngineGate } from "@/components/EngineGate";
 import { NarrationTimeline } from "@/components/NarrationTimeline";
-import { ProjectVoice } from "@/components/ProjectVoice";
+import { ProjectVoice, type VoicePatch } from "@/components/ProjectVoice";
+import { DifferentVoiceNotice, MixVoicesDialog, OnlineNote, projectVoiceLine } from "@/components/VoiceNotes";
 import { Badge, Button, Card, ConfirmDialog, ErrorNotice, Field, Notice, PageHeader, Progress, Select, Spinner, Tabs, TextArea, TextInput, Toggle } from "@/components/ui";
+import { EDGE, mixedVoices, VOXCPM } from "@/lib/engines";
 import { formatDuration, hasKhmer } from "@/lib/format";
 import {
   adoptIds, contentSignature, duplicateSceneKeys, moveItem, newKey, STATE_LABEL, STATE_TONE, suggestExportId, toDrafts, toPayload, validExportId,
@@ -34,6 +36,7 @@ export function NarrationWorkspace({ projectId }: { projectId: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [jobId, setJobId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [mix, setMix] = useState<{ phrase_ids?: string[]; force?: boolean; voices: string[] } | null>(null);
   const job = useJobs((s) => s.jobs.find((j) => j.id === jobId));
   const jobRunning = !!job && !DONE.includes(job.status);
 
@@ -80,17 +83,17 @@ export function NarrationWorkspace({ projectId }: { projectId: string }) {
   };
 
   const generate = useMutation({
-    mutationFn: async (body: { phrase_ids?: string[]; force?: boolean }) => {
+    mutationFn: async (body: { phrase_ids?: string[]; force?: boolean; allow_mixed?: boolean }) => {
       if (!(await saveNow())) throw new Error("Your edits could not be saved, so nothing was generated.");
       return api.post<JobSummary | { status: "nothing_to_do"; message: string }>(`/narration/projects/${projectId}/generate`, body);
     },
     onSuccess: (j) => { if (j.status === "nothing_to_do") toast({ kind: "info", title: "Everything is already up to date" }); else setJobId((j as JobSummary).id); void refresh(); },
-    onError: fail,
+    onError: (e, body) => { const mixing = mixedVoices(e); if (mixing) setMix({ ...body, voices: mixing.voices }); else fail(e); },
   });
   const cancel = useMutation({ mutationFn: () => api.post(`/jobs/${jobId}/cancel`), onError: fail });
   const update = useMutation({
-    mutationFn: (patch: Partial<Pick<Project, "name" | "scene_pause_ms" | "default_profile_id" | "params">>) => api.patch<Project>(`/projects/${projectId}`, patch),
-    onSuccess: (p) => qc.setQueryData(["project", projectId], p), onError: fail,
+    mutationFn: (patch: VoicePatch & { name?: string }) => api.patch<Project>(`/projects/${projectId}`, patch),
+    onSuccess: (p) => { qc.setQueryData(["project", projectId], p); void qc.invalidateQueries({ queryKey: ["ntimeline", projectId] }); }, onError: fail,
   });
   const del = useMutation({ mutationFn: () => api.del(`/projects/${projectId}`), onSuccess: () => { void qc.invalidateQueries({ queryKey: keys.projects }); navigate("/batch"); }, onError: fail });
 
@@ -102,13 +105,18 @@ export function NarrationWorkspace({ projectId }: { projectId: string }) {
   const needWork = (stats.pending ?? 0) + (stats.outdated ?? 0) + (stats.failed ?? 0);
   const busy = jobRunning || project.running;
   const selectedIds = [...selected];
+  const engine = project.engine ?? VOXCPM;
+  const otherVoice = project.scenes.flatMap((s) => s.phrases).filter((p) => p.voice_changed).length;
 
   return (
     <>
       <PageHeader title={project.name}
         description={<><Link to="/batch" className="text-accent hover:underline">All projects</Link> · Narration for video · {stats.ready ?? 0}/{total} phrases ready{project.narration.export_id ? ` · ${project.narration.export_id}` : ""}</>}
         actions={<Button variant="danger" onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /> Delete</Button>} />
-      <div className="mb-5"><ModelGate /></div>
+      <EngineGate engine={engine} className="mb-5 empty:hidden" />
+      <p className="mb-3 text-[13px] text-muted">Voice: <strong className="text-ink">{projectVoiceLine(project)}</strong><OnlineNote project={project} />{" "}
+        <button type="button" className="font-medium text-accent hover:underline" onClick={() => setTab("voice")}>Change</button></p>
+      {otherVoice > 0 && <div className="mb-4"><DifferentVoiceNotice count={otherVoice} unit="phrase" /></div>}
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <Tabs value={tab} onChange={setTab} items={[{ id: "script", label: "Script" }, { id: "voice", label: "Voice" }, { id: "pronunciation", label: "Pronunciation" }, { id: "timeline", label: "Timeline" }, { id: "export", label: "Export" }]} />
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -124,11 +132,13 @@ export function NarrationWorkspace({ projectId }: { projectId: string }) {
       {job && job.status === "cancelled" && <div className="mb-4"><Notice tone="info" title="Stopped">Phrases finished before you stopped are kept.</Notice></div>}
 
       {tab === "script" && <ScriptTab project={project} drafts={drafts} setDrafts={setDrafts} selected={selected} setSelected={setSelected} busy={busy} onGenerate={(ids) => generate.mutate({ phrase_ids: ids })} onImported={() => setDrafts(null)} />}
-      {tab === "voice" && <ProjectVoice project={project} profiles={profiles.data?.items ?? []} saving={update.isPending} onSave={(patch) => update.mutate(patch)} />}
+      {tab === "voice" && <ProjectVoice project={project} profiles={profiles.data?.items ?? []} saving={update.isPending} locked={busy} onSave={(patch) => update.mutate(patch)} />}
       {tab === "pronunciation" && <PronunciationTab project={project} drafts={drafts} setDrafts={setDrafts} saved={save === "saved"} />}
       {tab === "timeline" && <NarrationTimeline project={project} />}
       {tab === "export" && <ExportTab project={project} beforeAction={saveNow} onSettings={(p) => qc.setQueryData(["project", projectId], p)} onSceneKeys={duplicateSceneKeys(drafts)} />}
 
+      <MixVoicesDialog voices={mix?.voices ?? null} current={projectVoiceLine(project)} unit="phrase" onCancel={() => setMix(null)}
+        onConfirm={() => { if (mix) generate.mutate({ phrase_ids: mix.phrase_ids, force: mix.force, allow_mixed: true }); setMix(null); }} />
       <ConfirmDialog open={confirmDelete} title="Delete this project?" confirmLabel="Delete project" busy={del.isPending} onCancel={() => setConfirmDelete(false)} onConfirm={() => del.mutate()}
         body={<>“{project.name}”, its phrases and all generated audio will be permanently deleted. Exports you already made are not affected.</>} />
     </>
@@ -236,7 +246,8 @@ function ScriptTab({ project, drafts, setDrafts, selected, setSelected, busy, on
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-xs text-muted">{p.id ?? "new"}</span>
                           <Badge tone={STATE_TONE[state]}>{STATE_LABEL[state]}</Badge>
-                          {saved?.synthetic && <Badge tone="warn" title="Produced by a test engine, not VoxCPM2">Test audio</Badge>}
+                          {saved?.synthetic && <Badge tone="warn" title="Produced by a test engine, not real speech">Test audio</Badge>}
+                          {saved?.voice_changed && <Badge tone="warn" title="This recording was made with another voice than the project uses now">Voice: {saved.voice_label ?? "earlier"}</Badge>}
                           {saved?.frames && saved.sample_rate ? <span className="text-xs tabular-nums text-muted">{formatDuration(saved.frames / saved.sample_rate)}</span> : null}
                         </div>
                         <TextArea aria-label={`Phrase ${pi + 1} text`} rows={2} value={p.text} onChange={(e) => setPhrase(si, pi, { text: e.target.value })} className={hasKhmer(p.text) ? "khmer" : ""} />
@@ -248,7 +259,7 @@ function ScriptTab({ project, drafts, setDrafts, selected, setSelected, busy, on
                             <NumField label="Pause after (ms)" value={p.pause_after_ms} placeholder={String(project.narration.phrase_pause_ms)} max={20000} onChange={(v) => setPhrase(si, pi, { pause_after_ms: v })} />
                             <NumField label="Trim start (ms)" value={p.trim_start_ms} max={600000} onChange={(v) => setPhrase(si, pi, { trim_start_ms: v ?? 0 })} />
                             <NumField label="Trim end (ms)" value={p.trim_end_ms} max={600000} onChange={(v) => setPhrase(si, pi, { trim_end_ms: v ?? 0 })} />
-                            <NumField label="Seed (optional)" value={p.seed} max={2147483647} onChange={(v) => setPhrase(si, pi, { seed: v })} />
+                            {project.engine !== EDGE && <NumField label="Seed (optional)" value={p.seed} max={2147483647} onChange={(v) => setPhrase(si, pi, { seed: v })} />}
                           </div>
                         </details>
                         {saved?.error && <Notice tone="bad" title="This phrase failed">{saved.error}</Notice>}

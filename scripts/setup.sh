@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup: Python environment, backend packages, frontend packages, production build.
 # Does NOT download the speech model or install the heavy AI runtime (see install-ai-runtime.sh and the Models page).
+# With VCS_MODE=lite (./start.sh --lite) the test tools are skipped too. Nothing already installed is ever removed.
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 say "Checking tools"
@@ -20,7 +21,11 @@ if [ -x "$PY" ] && ! "$PY" -m pip --version >/dev/null 2>&1; then
 fi
 [ -x "$PY" ] || "$PYBIN" -m venv "$VENV"
 "$PY" -m pip install --quiet --upgrade pip
-"$PY" -m pip install --quiet -r "$BACKEND/requirements.txt" -r "$BACKEND/requirements-dev.txt"
+if [ "${VCS_MODE:-}" = lite ]; then
+  "$PY" -m pip install --quiet -r "$BACKEND/requirements.txt"
+else
+  "$PY" -m pip install --quiet -r "$BACKEND/requirements.txt" -r "$BACKEND/requirements-dev.txt"
+fi
 
 say "Frontend packages and build"
 (cd "$FRONTEND" && npm install --no-audit --no-fund && npm run build)
@@ -31,6 +36,8 @@ mkdir -p "$ROOT/storage" "$ROOT/models"
 cat <<MSG
 
 Setup finished. Next:
-  ./start.sh   (offers the PyTorch + VoxCPM install, starts the app, then open http://localhost:$PORT
-                and download the model on the Models page)
+  ./start.sh --lite   Microsoft Edge TTS only (online voices, no model)
+  ./start.sh --full   both engines (offers the PyTorch + VoxCPM2 install; download the model on the Models page)
+  ./start.sh          uses whatever is already installed
+Then open http://localhost:$PORT
 MSG

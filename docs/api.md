@@ -2,10 +2,21 @@
 
 The backend exposes a JSON API under `/api` on `http://127.0.0.1:8000`. It is for this app's interface; it is not a public
 service and has no authentication (it only listens on this computer). Interactive docs while the app runs:
-**http://localhost:8000/api/docs**. This table was generated from the app's own OpenAPI schema (121 operations).
+**http://localhost:8000/api/docs**. This table was generated from the app's own OpenAPI schema (125 operations).
 
 Errors always look like `{"error": {"code", "message", "hint", "details"}}`. Destructive calls need `?confirm=true`.
 Live job updates: `GET /api/jobs/stream` (Server-Sent Events).
+
+## Speech engines
+
+* `GET /api/engines`: mode (`lite`, `full`, `auto`) and, per engine, capabilities and availability. Contacts nothing.
+* `POST /api/engines/{id}/check`: checks availability now (for Edge this contacts Microsoft).
+* `GET /api/engines/{id}/voices?refresh=`: voice list with its source (`online`, `cache`, `builtin`).
+* `POST /api/engines/{id}/preview`: `{engine_settings, text?}` returns MP3.
+* `POST /api/tts` and project create/update accept `engine` (default `voxcpm2`) and `engine_settings`. Engines reject
+  settings that are not theirs.
+* Generating part of a project that holds audio from another voice answers `409 mixed_voices`; send `allow_mixed: true`
+  to accept.
 
 | Method | Path | Handler |
 | --- | --- | --- |
@@ -34,6 +45,10 @@ Live job updates: `GET /api/jobs/stream` (Server-Sent Events).
 | POST | `/api/editor/items/{item_id}/versions/{version_id}/export` | Editor Export |
 | GET | `/api/editor/items/{item_id}/versions/{version_id}/info` | Editor Info |
 | GET | `/api/editor/items/{item_id}/versions/{version_id}/peaks` | Editor Peaks |
+| GET | `/api/engines` | List Engines |
+| POST | `/api/engines/{engine_id}/check` | Check Engine |
+| POST | `/api/engines/{engine_id}/preview` | Preview |
+| GET | `/api/engines/{engine_id}/voices` | Voices |
 | GET | `/api/exports` | List Exports |
 | POST | `/api/exports/open` | Open Exports |
 | GET | `/api/exports/{name}/download` | Download Export |

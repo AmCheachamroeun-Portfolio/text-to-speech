@@ -86,11 +86,7 @@ export function ParamsPanel({ params, onChange, profiles, checkpoints = [], show
               hint="More steps can improve quality but take longer. Default 10." />
             <Slider label="Playback speed (post-processing)" value={params.post_speed} min={0.5} max={2} step={0.05} onChange={(v) => set("post_speed", v)} format={(v) => `${v.toFixed(2)}×`}
               hint="Applied afterwards with FFmpeg. VoxCPM2 has no native speed control, so large changes can sound unnatural." />
-            <div className="grid grid-cols-3 gap-3">
-              <PauseField label="Sentence pause" value={params.pause_sentence_ms} onChange={(v) => set("pause_sentence_ms", v)} />
-              <PauseField label="Clause pause" value={params.pause_clause_ms} onChange={(v) => set("pause_clause_ms", v)} />
-              <PauseField label="Paragraph pause" value={params.pause_paragraph_ms} onChange={(v) => set("pause_paragraph_ms", v)} />
-            </div>
+            <PauseFields params={params} onChange={onChange} />
             <div className="space-y-1.5">
               <label htmlFor="p-seed" className="block text-[13px] font-medium">Seed <span className="font-normal text-muted">(optional)</span></label>
               <TextInput id="p-seed" inputMode="numeric" value={params.seed ?? ""} placeholder="random"
@@ -99,7 +95,7 @@ export function ParamsPanel({ params, onChange, profiles, checkpoints = [], show
             </div>
             <Toggle checked={params.lock_voice} onChange={(v) => set("lock_voice", v)} label="Keep the voice consistent across sentences"
               hint="Experimental. Without a reference, the first sentence becomes the voice reference for the rest, so a long text doesn't change voice midway." />
-            <Toggle checked={params.use_pronunciation} onChange={(v) => set("use_pronunciation", v)} label="Use pronunciation dictionary" hint="Changes only what is spoken, never the text shown or exported." />
+            <PronunciationToggle params={params} onChange={onChange} />
             <Toggle checked={params.normalize_text} onChange={(v) => set("normalize_text", v)} label="Let the model normalise text" hint="Numbers, dates and symbols are read out. Can change how Khmer text is spoken." />
             <Toggle checked={params.retry_badcase} onChange={(v) => set("retry_badcase", v)} label="Retry bad outputs automatically" hint="VoxCPM2 retries if the audio looks cut off or too long." />
             {needsProfile && <Toggle checked={params.denoise_reference} onChange={(v) => set("denoise_reference", v)} label="Clean the reference first" hint="Needs the optional denoiser model (Settings → Runtime). May slightly change the voice." />}
@@ -112,16 +108,52 @@ export function ParamsPanel({ params, onChange, profiles, checkpoints = [], show
                 </Select>
               </div>
             )}
-            <div className="space-y-1.5">
-              <label htmlFor="p-fmt" className="block text-[13px] font-medium">Also save as</label>
-              <Select id="p-fmt" value={params.output_format} onChange={(e) => set("output_format", e.target.value as "wav" | "mp3")}>
-                <option value="wav">WAV only</option><option value="mp3">WAV and MP3</option>
-              </Select>
-            </div>
+            <OutputFormatField params={params} onChange={onChange} />
           </div>
         </details>
       )}
     </div>
+  );
+}
+
+/* Options that mean the same for every engine. VoxCPM2 shows them under "Advanced settings"; Edge TTS shows only these. */
+type SharedProps = { params: GenerationParams; onChange: (p: GenerationParams) => void };
+
+function PauseFields({ params, onChange }: SharedProps) {
+  return (
+    <div className="grid grid-cols-3 gap-3">
+      <PauseField label="Sentence pause" value={params.pause_sentence_ms} onChange={(v) => onChange({ ...params, pause_sentence_ms: v })} />
+      <PauseField label="Clause pause" value={params.pause_clause_ms} onChange={(v) => onChange({ ...params, pause_clause_ms: v })} />
+      <PauseField label="Paragraph pause" value={params.pause_paragraph_ms} onChange={(v) => onChange({ ...params, pause_paragraph_ms: v })} />
+    </div>
+  );
+}
+
+function PronunciationToggle({ params, onChange }: SharedProps) {
+  return <Toggle checked={params.use_pronunciation} onChange={(v) => onChange({ ...params, use_pronunciation: v })} label="Use pronunciation dictionary" hint="Changes only what is spoken, never the text shown or exported." />;
+}
+
+function OutputFormatField({ params, onChange }: SharedProps) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="p-fmt" className="block text-[13px] font-medium">Also save as</label>
+      <Select id="p-fmt" value={params.output_format} onChange={(e) => onChange({ ...params, output_format: e.target.value as "wav" | "mp3" })}>
+        <option value="wav">WAV only</option><option value="mp3">WAV and MP3</option>
+      </Select>
+    </div>
+  );
+}
+
+export function SharedOptions({ params, onChange }: SharedProps) {
+  return (
+    <details className="rounded-xl border border-line bg-raised px-4 py-3">
+      <summary className="cursor-pointer select-none text-[13px] font-medium">Pauses, pronunciation and output</summary>
+      <div className="mt-4 space-y-5">
+        <PauseFields params={params} onChange={onChange} />
+        <PronunciationToggle params={params} onChange={onChange} />
+        <OutputFormatField params={params} onChange={onChange} />
+      </div>
+    </details>
   );
 }
 

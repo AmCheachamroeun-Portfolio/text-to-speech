@@ -4,14 +4,17 @@ Opt-in because it needs a Tech Video Studio checkout with ``npm install`` done. 
 
     TVS_DIR=/path/to/tech-video-studio .venv/bin/python -m pytest tests/test_tvs_importer.py -q
 
-The importer runs with ``--dry-run`` so nothing in Tech Video Studio is written or modified.
+The importer does a REAL import (a dry run does not exercise unpacking or writing) into a temporary ``--out`` folder, so
+nothing in Tech Video Studio is written or modified.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -29,13 +32,21 @@ MIXED = ("# Hook\nហេតុអ្វីបានជាគេហទំព័�
 
 
 def _importer(target: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["npm", "run", "--silent", "narration:import", "--", str(target), "--dry-run"], cwd=TVS,
-                          capture_output=True, text=True, timeout=300, check=False)
+    with tempfile.TemporaryDirectory() as out:
+        res = subprocess.run(["npm", "run", "--silent", "narration:import", "--", str(target), "--out", out], cwd=TVS,
+                             capture_output=True, text=True, timeout=300, check=False)
+        if res.returncode == 0:
+            imported = list(Path(out).glob("*/timing.json"))
+            assert imported and (imported[0].parent / json.loads(imported[0].read_text(encoding="utf-8"))["audio"]["file"]).exists()
+    return res
 
 
-def _make(client: TestClient, script: str, language: str = "mixed") -> str:
+EDGE = {"engine": "edge-tts", "engine_settings": {"voice": "km-KH-PisethNeural"}}
+
+
+def _make(client: TestClient, script: str, language: str = "mixed", **speech: Any) -> str:
     p = client.post("/api/projects", json={"name": "Khmer mixed demo", "script": script, "kind": "narration",
-                                           "language": language}).json()
+                                           "language": language, **speech}).json()
     r = client.post(f"/api/narration/projects/{p['id']}/generate", json={})
     assert wait_job(client, r.json()["id"], timeout=60)["status"] == "completed"
     return str(p["id"])
@@ -45,10 +56,12 @@ def _make(client: TestClient, script: str, language: str = "mixed") -> str:
     {"output": "folder", "include_segment_files": True},
     {"output": "folder", "include_segment_files": False},
     {"output": "zip"},
+    {"output": "zip", "include_segment_files": True},
     {"output": "folder", "audio_format": "mp3"},
 ])
-def test_tech_video_studio_accepts_the_package(client: TestClient, ctx: Any, opts: dict[str, Any]):
-    pid = _make(client, MIXED)
+@pytest.mark.parametrize("speech", [{}, EDGE], ids=["voxcpm2", "edge-tts"])
+def test_tech_video_studio_accepts_the_package(client: TestClient, ctx: Any, opts: dict[str, Any], speech: dict[str, Any]):
+    pid = _make(client, MIXED, **speech)
     out = client.post(f"/api/narration/projects/{pid}/export", json=opts)
     assert out.status_code == 200, out.text
     body = out.json()

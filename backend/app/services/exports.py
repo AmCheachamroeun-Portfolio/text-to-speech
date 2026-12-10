@@ -24,6 +24,20 @@ from .subtitles import cues_from_segments, cues_to_json, frame_at_samples, to_sr
 
 DISCLOSURE = ("This narration was generated with VoxCPM2 (Apache-2.0). Please label AI-generated audio as such, and only "
               "publish voices you own or have permission to use.")
+DISCLOSURES = {
+    "voxcpm2": DISCLOSURE,
+    "edge-tts": ("This narration was generated with a Microsoft neural voice through the Edge online speech service. Please "
+                 "label AI-generated audio as such, and check Microsoft's terms before publishing it."),
+}
+
+
+def _is_narration_package(folder: Path) -> bool:
+    """True for a Tech Video Studio narration package (the older Remotion export has an integer ``schemaVersion``)."""
+    try:
+        doc = json.loads((folder / "timing.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(doc, dict) and isinstance(doc.get("schemaVersion"), str)
 
 
 @dataclass
@@ -46,6 +60,7 @@ class ExportSource:
     runtime: dict[str, Any] = field(default_factory=dict)
     profile_name: str | None = None
     model_id: str = "openbmb/VoxCPM2"
+    engine: str = "voxcpm2"
     manual_cues: list[SubtitleCue] | None = None
     default_fps: int = 30
 
@@ -202,7 +217,7 @@ class ExportService:
         (dest / "metadata.json").write_text(json.dumps({
             "schemaVersion": 1, "generatedBy": f"Voice Cloning Studio {__version__}", "createdAt": utcnow_iso(),
             "name": src.name, "model": src.model_id, "voiceProfile": src.profile_name, "parameters": src.params,
-            "runtime": src.runtime, "aiGeneratedDisclosure": DISCLOSURE,
+            "engine": src.engine, "runtime": src.runtime, "aiGeneratedDisclosure": DISCLOSURES.get(src.engine, DISCLOSURE),
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         (dest / "README-remotion.md").write_text(_remotion_readme(fps), encoding="utf-8")
         files += ["scene-manifest.json", "timing.json", "metadata.json", "README-remotion.md"]
@@ -245,10 +260,12 @@ class ExportService:
         if not d.is_dir():
             raise NotFound("Export not found.")
         tmp = self.paths.temp / f"{d.name}.zip"
+        # A Tech Video Studio package is zipped without a wrapping folder, which its importer cannot unpack.
+        prefix = "" if _is_narration_package(d) else f"{d.name}/"
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
             for f in sorted(d.rglob("*")):
                 if f.is_file():
-                    zf.write(f, f"{d.name}/{f.relative_to(d).as_posix()}")
+                    zf.write(f, f"{prefix}{f.relative_to(d).as_posix()}")
         return tmp
 
     def open_folder(self, name: str | None) -> str:

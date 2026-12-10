@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Runs Tech Video Studio's OWN importer (dry run, writes nothing there) on a narration package exported by this app.
+# Runs Tech Video Studio's OWN importer on a narration package exported by this app. It does a real import, but into a
+# temporary folder that is removed afterwards.
 #
 #   ./scripts/verify-tvs-import.sh <path-to-tech-video-studio> [package-folder-or-zip]
 #
 # Without a package it uses the newest export in ./exports. Requires `npm install` to have been run in Tech Video
-# Studio. This script never modifies Tech Video Studio: `--dry-run` imports nothing.
+# Studio. This script never modifies Tech Video Studio.
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 TVS="${1:-}"; PKG="${2:-}"
 [ -n "$TVS" ] || die "Usage: ./scripts/verify-tvs-import.sh <path-to-tech-video-studio> [package-folder-or-zip]"
@@ -16,5 +17,9 @@ if [ -z "$PKG" ]; then
   [ -n "$PKG" ] || die "No export found in $ROOT/exports. Export a narration from Batch Studio first."
 fi
 [ -e "$PKG" ] || die "$PKG does not exist."
-say "Importing (dry run): $PKG"
-cd "$TVS" && npm run --silent narration:import -- "$PKG" --dry-run
+PKG="$(cd "$(dirname "$PKG")" && pwd)/$(basename "$PKG")"   # the importer runs from inside Tech Video Studio
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+say "Importing into a temporary folder: $PKG"
+cd "$TVS" && npm run --silent narration:import -- "$PKG" --out "$OUT"
+say "Import succeeded. (Studio's message names public/videos, but this check wrote only to a temporary folder.)"

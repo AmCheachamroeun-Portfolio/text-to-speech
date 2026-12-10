@@ -9,6 +9,8 @@ quality can only be verified with ``scripts/verify-real-inference.sh`` on a mach
 from __future__ import annotations
 
 import json
+import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -19,9 +21,10 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.errors import AppError
+from app.core.errors import AppError, Cancelled
 from app.main import create_app
 from app.services.engine import LoadOptions, SynthRequest
+from app.services.tts_engines.edge_client import EdgeClient
 
 FAKE_SR = 24000
 
@@ -71,6 +74,64 @@ class FakeEngine:
         return wave, FAKE_SR
 
 
+class FakeEdgeClient(EdgeClient):
+    """TEST ONLY. Stands in for Microsoft's online service: no network, returns a real MP3 *tone* (with silent edges,
+    like the real service) so that decoding, trimming, timing and export run for real. Output is labelled synthetic."""
+
+    synthetic = True
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.errors: list[Exception] = []        # raised, one per call, before any audio is returned
+        self.fail_always: Exception | None = None
+        self.list_error: Exception | None = None
+        self.list_calls = 0
+        self.is_installed = True
+        self.delay_s = 0.0
+        self.started = threading.Event()
+        self._cache: dict[int, bytes] = {}
+
+    def installed(self) -> bool:
+        return self.is_installed
+
+    def version(self) -> str:
+        return "test-double"
+
+    def list_voices(self) -> list[dict[str, Any]]:
+        self.list_calls += 1
+        if self.list_error:
+            raise self.list_error
+        return [{"ShortName": s, "Gender": g, "Locale": s.rsplit("-", 1)[0]} for s, g in (
+            ("km-KH-PisethNeural", "Male"), ("km-KH-SreymomNeural", "Female"), ("en-US-AriaNeural", "Female"),
+            ("en-US-GuyNeural", "Male"), ("fr-FR-DeniseNeural", "Female"))]
+
+    def synthesize(self, text: str, *, voice: str, rate: int, pitch: int, volume: int, cancelled: Any = None) -> bytes:
+        self.calls.append({"text": text, "voice": voice, "rate": rate, "pitch": pitch, "volume": volume})
+        self.started.set()
+        end = time.time() + self.delay_s
+        while time.time() < end:
+            if cancelled and cancelled():
+                raise Cancelled()
+            time.sleep(0.02)
+        if self.errors:
+            raise self.errors.pop(0)
+        if self.fail_always:
+            raise self.fail_always
+        return self.tone_mp3(max(6, min(80, len(text) // 2)) * 100)
+
+    def tone_mp3(self, speech_ms: int) -> bytes:
+        if speech_ms not in self._cache:
+            with tempfile.TemporaryDirectory() as folder:
+                out = Path(folder) / "tone.mp3"
+                subprocess.run(
+                    ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                     f"sine=frequency=330:sample_rate={FAKE_SR}:duration={speech_ms / 1000}", "-af",
+                     "adelay=100:all=1,apad=pad_dur=0.8", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "48k", str(out)],
+                    check=True)
+                self._cache[speech_ms] = out.read_bytes()
+        return self._cache[speech_ms]
+
+
 def write_tone(path: Path, seconds: float = 3.0, sr: int = 24000, freq: float = 300.0) -> Path:
     """A real, valid WAV file used as a stand-in 'recording' in upload tests."""
     import soundfile as sf
@@ -104,9 +165,14 @@ def engine() -> FakeEngine:
 
 
 @pytest.fixture()
-def client(root: Path, engine: FakeEngine) -> Iterator[TestClient]:
+def edge_client() -> FakeEdgeClient:
+    return FakeEdgeClient()
+
+
+@pytest.fixture()
+def client(root: Path, engine: FakeEngine, edge_client: FakeEdgeClient) -> Iterator[TestClient]:
     mark_model_installed(root)
-    app = create_app(root, engine)
+    app = create_app(root, engine, edge_client)
     with TestClient(app, base_url="http://localhost") as c:
         c.app_ref = app  # type: ignore[attr-defined]
         yield c

@@ -42,10 +42,17 @@ approved and the total length matches your existing merged narration. Scenes edi
 no longer matches its text. To get sentence-level segments instead, create a narration project from the script (this does
 require generating again).
 
+## Both speech engines
+
+VoxCPM2 and Edge TTS projects produce the same package (contract 1.0.0). `audio.metadata.generator` records the engine.
+No voice recording or profile information is included either way.
+
 ## Options
 
-* **Output:** folder, ZIP only, or both. A ZIP has one top-level folder named after the export id. A ZIP-only export keeps
-  only the verified archive.
+* **Output:** folder, ZIP only, or both. A ZIP has the package files at its top level (macOS makes a
+  folder for you when you open it). A ZIP-only export keeps only the verified archive.
+  **ZIPs exported before this change have a wrapping folder, which Studio's importer cannot unpack:** export again, or
+  unzip and import the folder.
 * **Audio file:** WAV (recommended) or MP3.
 * Export id, language, pauses, lead/trail silence, loudness target and segment files are on the same tab.
 
@@ -60,7 +67,7 @@ Before success is shown the package is checked, and the results are listed in th
 4. segment clips exist and have the length of their segment;
 5. `captions.srt` and `.vtt` match `timing.json` cue by cue, to the millisecond;
 6. no unexpected files, local paths or private identifiers;
-7. for a ZIP: the importer's limits (entry count, sizes, safe paths, no symlinks/encryption, one top folder) and the
+7. for a ZIP: the importer's limits (entry count, sizes, safe paths, no symlinks/encryption, no wrapping folder) and the
    archive is extracted to a temporary folder and the package inside is validated again.
 
 If any check fails the folder and ZIP are deleted and the errors are shown. **Check without exporting** runs the checks that
@@ -86,5 +93,6 @@ authority. To run it from this repository:
 ## Tested against the real importer
 
 `backend/tests/test_tvs_importer.py` exports packages (folder with and without segment clips, ZIP, MP3, mixed Khmer/English
-text) and runs TVS's own `narration:import --dry-run` on each; a deliberately broken package must be rejected. It is skipped
+text, both speech engines) and runs TVS's own `narration:import` on each, importing into a temporary folder (a dry run
+does not exercise unpacking or writing); a deliberately broken package must be rejected. It is skipped
 unless `TVS_DIR` points at a Tech Video Studio checkout. See [testing-report.md](testing-report.md).

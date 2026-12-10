@@ -7,7 +7,12 @@ Every error in the app shows a plain message and, where possible, a hint. Detail
 | --- | --- |
 | `./start.sh` says Python is missing | Install Python 3.10–3.12: `brew install python@3.12`. Newer versions are not supported by the runtime. |
 | "FFmpeg is not installed" | `brew install ffmpeg`, then restart the app. |
-| Models page: "PyTorch / VoxCPM runtime is not installed" | Run `./start.sh --setup` and answer `y` to the AI runtime step, then start again. |
+| Models page: "PyTorch / VoxCPM runtime is not installed" | Run `./start.sh --full` and answer `y` to the AI runtime step. Edge TTS works without it. |
+| VoxCPM2 says it is turned off | The app was started in Lite mode. Stop it, remove `VCS_MODE=lite` from `.env` if present, and run `./start.sh --full`. |
+| Edge TTS: cannot connect, refused, or certificate error | See [network problems](speech-engines.md#network-problems). Do not work around a workplace block. |
+| Edge voice list looks short | The built-in fallback is showing. Press **Check connection** once you are online. |
+| "Other parts of this project were made with a different voice" | Generate all outdated phrases, switch back to the earlier voice, or confirm **Generate anyway**. |
+| `./scripts/test.sh` says the test tools are missing | A Lite setup skips them. Run `./start.sh --setup`. |
 | Download stops or fails | Press **Resume download**; it continues from the bytes already on disk. If huggingface.co is blocked, set `HF_ENDPOINT` in `.env`. Check free disk space. |
 | "Not enough free disk space" | Free space or lower the limit in Settings → Runtime. |
 | Model fails to load / app slows to a crawl | Likely out of memory (see [hardware.md](hardware.md)). Close other apps. Try Device = CPU. |

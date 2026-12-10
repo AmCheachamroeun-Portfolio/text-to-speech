@@ -6,6 +6,7 @@ format; they say nothing about speech quality.
 
 from __future__ import annotations
 
+import io
 import json
 import time
 import zipfile
@@ -324,8 +325,14 @@ def test_export_never_overwrites_and_zip_is_validated(client: TestClient, ctx):
     assert a["folder"] != b["folder"] and a["zip"] != b["zip"]
     z = ctx.paths.exports / a["zip"]
     names = zipfile.ZipFile(z).namelist()
-    assert all(n.startswith("csr-vs-ssr/") for n in names)
+    # no wrapping folder: Tech Video Studio's importer cannot unpack one
+    assert "timing.json" in names and "narration.wav" in names
+    assert all("/" not in n or n.startswith("segments/") for n in names)
     assert contract.validate_zip(z).ok
+    # downloading the exported folder from the app gives the same layout
+    got = client.get(f"/api/exports/{a['folder']}/download")
+    assert got.status_code == 200
+    assert sorted(zipfile.ZipFile(io.BytesIO(got.content)).namelist()) == sorted(names)
 
 
 def test_zip_only_keeps_only_the_archive(client: TestClient, ctx):
@@ -476,7 +483,7 @@ def test_zip_validation_rejects_unsafe_archives(tmp_path: Path):
         zf.writestr("../escape.txt", "x")
         zf.writestr("a/timing.json", "{}")
     codes = {i.code for i in contract.validate_zip(z).errors}
-    assert "unsafe-path" in codes and "mixed-roots" in codes
+    assert "unsafe-path" in codes and "wrapping-folder" in codes
 
 
 def test_export_failure_leaves_nothing_behind(client: TestClient, ctx, monkeypatch: pytest.MonkeyPatch):

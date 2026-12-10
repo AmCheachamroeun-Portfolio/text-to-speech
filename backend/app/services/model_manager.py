@@ -16,9 +16,9 @@ from typing import Any
 import numpy as np
 
 from ..core import jsonio
-from ..core.errors import AppError, Cancelled, Conflict, ModelNotReady, ValidationFailed
+from ..core.errors import AppError, Cancelled, Conflict, ModelNotReady, RuntimeUnavailable, ValidationFailed
 from ..core.safe import utcnow_iso
-from ..core.settings import AppSettings, Paths
+from ..core.settings import AppSettings, Paths, app_mode
 from . import audio, hardware
 from .download_worker import IGNORE
 from .engine import Engine, LoadOptions, SynthRequest
@@ -226,7 +226,13 @@ class ModelManager:
         return {"healthy": ok, "checks": checks, "checked_at": utcnow_iso()}
 
     # ------------------------------------------------------------------ download
+    def _refuse_in_lite_mode(self) -> None:
+        if app_mode() == "lite":
+            raise RuntimeUnavailable("The app was started in Lite mode, which never downloads or loads local models.",
+                                     hint="Restart with ./start.sh --full.")
+
     def start_download(self) -> dict[str, Any]:
+        self._refuse_in_lite_mode()
         if self.jobs.has_active("model_download"):
             raise Conflict("A model download is already running.", hint="Wait for it to finish or cancel it first.")
         if self.installed() and self._files_complete():
@@ -324,6 +330,7 @@ class ModelManager:
 
     def ensure_loaded(self, log: Any = None, lora_checkpoint: str | None = None) -> dict[str, Any]:
         """Load the model once and reuse it. Re-loads only when the requested LoRA changes."""
+        self._refuse_in_lite_mode()
         if self.training_active():
             raise Conflict("A fine-tuning run is using the GPU.", hint="Wait for training to finish or stop it first.")
         with self._load_lock:

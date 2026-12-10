@@ -1,4 +1,8 @@
-"""Text-to-speech generation pipeline (single script → one audio file) and history storage."""
+"""Text-to-speech generation pipeline (single script → one audio file) and history storage.
+
+The pipeline is the same for every speech engine: split the script, ask the engine for each segment, check and trim the
+audio, insert pauses and record exact sample positions. Engine specific behaviour lives in ``tts_engines``.
+"""
 
 from __future__ import annotations
 
@@ -15,25 +19,19 @@ from ..core import jsonio
 from ..core.errors import AppError, Cancelled, NotFound, ValidationFailed
 from ..core.safe import new_id, require_id, safe_join, sanitize_filename, utcnow_iso
 from ..core.settings import Paths
-from ..schemas import GenerationMeta, GenerationParams, SegmentRecord, TtsRequest, VoiceProfile
+from ..schemas import DEFAULT_ENGINE, GenerationMeta, GenerationParams, SegmentRecord, TtsRequest
 from . import audio
-from .engine import Engine, SynthRequest
+from .engine import Engine
 from .jobs import JobContext, JobManager
 from .model_manager import MODEL_ID, ModelManager
 from .profiles import ProfileService
 from .pronunciation import PronunciationStore, apply_pronunciation
 from .subtitles import cues_from_segments
 from .text import count_graphemes, detect_language, estimate_duration_s, pause_after_ms, segment_text
+from .tts_engines import EngineRegistry, SpeechEngine, VoiceSelection
 
 SILENCE_PEAK = 1e-4
-
-
-@dataclass
-class VoiceSetup:
-    profile: VoiceProfile | None = None
-    reference: Path | None = None
-    prompt_wav: Path | None = None
-    prompt_text: str | None = None
+MODEL_IDS = {DEFAULT_ENGINE: MODEL_ID, "edge-tts": "microsoft-edge-tts"}
 
 
 @dataclass
@@ -43,23 +41,14 @@ class SynthOutput:
     segments: list[SegmentRecord]
     generation_seconds: float
     warnings: list[str] = field(default_factory=list)
-
-
-def build_prefix(params: GenerationParams, *, include_description: bool = True) -> str:
-    """Native VoxCPM2 voice-design / style control: a parenthesised instruction before the text."""
-    parts: list[str] = []
-    if params.mode == "voice_design" and include_description and params.voice_description.strip():
-        parts.append(params.voice_description)
-    if params.mode != "clone_hifi" and params.style_instruction.strip():
-        parts.append(params.style_instruction)
-    cleaned = [p.replace("(", " ").replace(")", " ").replace("（", " ").replace("）", " ").strip() for p in parts]
-    cleaned = [c for c in cleaned if c]
-    return f"({', '.join(cleaned)})" if cleaned else ""
+    sources: list[Path] = field(default_factory=list)      # the engine's own files (e.g. MP3), kept untouched
 
 
 class GenerationService:
     def __init__(self, paths: Paths, get_settings: Any, engine: Engine, models: ModelManager,
-                 profiles: ProfileService, pronunciation: PronunciationStore, jobs: JobManager) -> None:
+                 profiles: ProfileService, pronunciation: PronunciationStore, jobs: JobManager,
+                 engines: EngineRegistry) -> None:
+        self.engines = engines
         self.paths = paths
         self.get_settings = get_settings
         self.engine = engine
@@ -150,73 +139,42 @@ class GenerationService:
                 self.save(m)
 
     # ------------------------------------------------------------------ calibration for estimates
-    def calibration(self) -> dict[str, float]:
+    def calibration(self, engine_id: str = DEFAULT_ENGINE) -> dict[str, float]:
         items, _ = self.list_all()
         rates: dict[str, list[float]] = {"km": [], "en": []}
         for m in items:
-            if m.status == "completed" and m.duration_s and m.duration_s > 1 and m.language in rates:
+            if m.engine == engine_id and m.status == "completed" and m.duration_s and m.duration_s > 1 and m.language in rates:
                 n = count_graphemes(m.script)
                 if n > 10:
                     rates[m.language].append(n / m.duration_s)
         return {k: round(statistics.median(v), 2) for k, v in rates.items() if len(v) >= 3}
 
-    def estimate(self, text: str) -> dict[str, Any]:
-        cal = self.calibration()
+    def estimate(self, text: str, engine_id: str = DEFAULT_ENGINE) -> dict[str, Any]:
+        cal = self.calibration(engine_id)
         return {"estimated_seconds": estimate_duration_s(text, cal), "basis": "measured" if cal else "default",
                 "calibrated_languages": sorted(cal), "is_estimate": True}
 
-    # ------------------------------------------------------------------ voice resolution
-    def resolve_voice(self, params: GenerationParams) -> VoiceSetup:
-        mode = params.mode
-        if mode == "standard":
-            return VoiceSetup()
-        if mode == "voice_design":
-            if not params.voice_description.strip():
-                raise ValidationFailed("Describe the voice you want.",
-                                       hint='For example: "A calm middle-aged man, warm and clear voice".')
-            return VoiceSetup()
-        if not params.profile_id:
-            raise ValidationFailed("Choose a voice profile for cloning.", hint="Create one in Voice Cloning or Voice Profiles.")
-        profile, take, path = self.profiles.require_usable(params.profile_id, need_transcript=(mode == "clone_hifi"))
-        if params.reference_id:
-            take2 = next((t for t in profile.references if t.id == params.reference_id), None)
-            if take2 is None:
-                raise ValidationFailed("That reference recording is not part of the profile.")
-            take, path = take2, safe_join(self.profiles.dir(profile.id), "references", take2.filename)
-            if mode == "clone_hifi" and not take.transcript.strip():
-                raise ValidationFailed("That reference has no transcript.", hint="Add the exact transcript to use high-fidelity cloning.")
-        if mode == "clone_hifi":
-            return VoiceSetup(profile=profile, reference=path, prompt_wav=path, prompt_text=take.transcript.strip())
-        return VoiceSetup(profile=profile, reference=path)
-
     # ------------------------------------------------------------------ submit
-    def _preflight(self, params: GenerationParams) -> VoiceSetup:
-        voice = self.resolve_voice(params)
-        self.engine_check()
-        if not self.models.installed():
-            from ..core.errors import ModelNotReady
-            raise ModelNotReady("VoxCPM2 is not downloaded yet.", hint="Open Models, then press Download.")
-        return voice
-
-    def engine_check(self) -> None:
-        check = getattr(self.engine, "check_runtime", None)
-        if callable(check):
-            check()
-
     def submit_tts(self, req: TtsRequest, *, kind: str = "tts") -> tuple[GenerationMeta, Any]:
         script = req.text.replace("\r\n", "\n")
         if not script.strip():
             raise ValidationFailed("The script is empty.", hint="Type or paste some text first.")
         if not segment_text(script):
             raise ValidationFailed("The script has no speakable text.", hint="Add words or sentences, not only symbols.")
-        voice = self._preflight(req.params)
+        engine = self.engines.get(req.engine)
+        settings = engine.parse_settings(req.engine_settings)
+        params = engine.run_params(req.params)
+        voice = engine.select_voice(params, settings)
+        engine.ensure_ready()
         now = utcnow_iso()
         gen_id = new_id("gen")
         title = req.title.strip() or _auto_title(script)
+        profile = getattr(voice.data, "profile", None)
         meta = GenerationMeta(
             id=gen_id, title=title, kind=kind if kind in ("tts", "sample") else "tts", status="pending", script=script,
-            language=detect_language(script), params=req.params, profile_id=req.params.profile_id,
-            profile_name=voice.profile.name if voice.profile else None, created_at=now, updated_at=now)
+            language=detect_language(script), params=params, profile_id=params.profile_id,
+            profile_name=profile.name if profile else None, engine=engine.id, engine_settings=settings,
+            voice_label=voice.label, model_id=MODEL_IDS.get(engine.id, engine.id), created_at=now, updated_at=now)
         self.dir(gen_id).mkdir(parents=True)
         self.save(meta)
         job = self.jobs.submit("tts", title, {"generation_id": gen_id})
@@ -225,61 +183,56 @@ class GenerationService:
         return meta, job
 
     def regenerate(self, gen_id: str) -> tuple[GenerationMeta, Any]:
+        """Same text, same engine, same voice and settings, as a new item (the original is kept)."""
         src = self.get(gen_id)
         title = src.title if src.title.endswith("(redo)") else f"{src.title} (redo)"
-        return self.submit_tts(TtsRequest(text=src.script, title=title, params=src.params), kind=src.kind)
+        return self.submit_tts(TtsRequest(text=src.script, title=title, params=src.params, engine=src.engine,
+                                          engine_settings=src.engine_settings), kind=src.kind)
 
     # ------------------------------------------------------------------ the pipeline
-    def synthesize_script(self, ctx: JobContext, text: str, params: GenerationParams, voice: VoiceSetup, *,
-                          work_dir: Path, tag: str, progress_range: tuple[float, float] = (0.0, 1.0),
-                          label: str = "") -> SynthOutput:
+    def synthesize_script(self, ctx: JobContext, text: str, params: GenerationParams, voice: VoiceSelection, *,
+                          engine: SpeechEngine, work_dir: Path, tag: str,
+                          progress_range: tuple[float, float] = (0.0, 1.0), label: str = "") -> SynthOutput:
         entries = self.pronunciation.load().entries if params.use_pronunciation else []
         segs = segment_text(text)
         if not segs:
             raise ValidationFailed("The script has no speakable text.")
         seg_dir = work_dir / "segments"
         seg_dir.mkdir(parents=True, exist_ok=True)
-        prefix_full = build_prefix(params)
-        prefix_style_only = build_prefix(params, include_description=False)
-        lock_enabled = (params.lock_voice and voice.reference is None and voice.prompt_wav is None and len(segs) > 1)
-        lock_ref: Path | None = None
+        speaker = engine.speaker(params, voice, segments=len(segs))
         lo, hi = progress_range
         arrays: list[np.ndarray] = []
         records: list[SegmentRecord] = []
-        warnings: list[str] = []
+        sources: list[Path] = []
         sr = 0
         gen_total = 0.0
         for i, seg in enumerate(segs):
             ctx.check_cancel()
             spoken = apply_pronunciation(seg.text, entries)
-            prefix = prefix_full if (i == 0 or lock_ref is None) else prefix_style_only
-            if not prefix and spoken.lstrip().startswith("(") and "(" in spoken[:2]:
-                msg = f"Segment {i + 1} starts with '(' — VoxCPM treats a leading (…) as a style instruction."
-                warnings.append(msg)
-                ctx.log(msg)
-            req = SynthRequest(
-                text=f"{prefix}{spoken}", reference_wav=voice.reference or lock_ref, prompt_wav=voice.prompt_wav,
-                prompt_text=voice.prompt_text, cfg_value=params.cfg_value, inference_timesteps=params.inference_timesteps,
-                seed=params.seed, normalize=params.normalize_text, denoise=params.denoise_reference,
-                retry_badcase=params.retry_badcase)
             t0 = time.perf_counter()
-            wav, sr = self.engine.synthesize(req)
+            clip = speaker.speak(spoken, i, ctx)
             dt = time.perf_counter() - t0
             gen_total += dt
-            wav2d = audio.trim_edges(wav.reshape(-1, 1).astype(np.float32), sr)
+            if sr and clip.sr != sr:
+                clip.data = audio.resample(clip.data, clip.sr, sr)
+            else:
+                sr = clip.sr
+            wav2d = audio.trim_edges(clip.data.astype(np.float32), sr)
             if wav2d.size == 0 or float(np.max(np.abs(wav2d))) < SILENCE_PEAK:
                 raise AppError(f"Segment {i + 1} came out silent.",
-                               hint="Try again, simplify the text, or lower the CFG value in Advanced settings.")
+                               hint="Try again, simplify the text, or change the voice settings.")
             seg_file = seg_dir / f"{tag}-seg-{i + 1:03d}.wav"
             audio.write_wav(seg_file, wav2d, sr, subtype="PCM_24")
+            if clip.source:
+                source = seg_dir / f"{tag}-seg-{i + 1:03d}.original.{clip.source_ext or 'bin'}"
+                source.write_bytes(clip.source)
+                sources.append(source)
             if abs(params.post_speed - 1.0) > 1e-3:
                 sped = seg_dir / f"{tag}-seg-{i + 1:03d}.speed.wav"
                 audio.change_tempo(seg_file, sped, params.post_speed)
                 wav2d, sr = audio.read_audio(sped)
                 sped.replace(seg_file)
-            if lock_enabled and lock_ref is None:
-                lock_ref = seg_file
-                ctx.log("Voice lock: using the first segment as the voice reference for the remaining segments.")
+            speaker.accepted(i, seg_file, ctx)
             dur = wav2d.shape[0] / sr
             ctx.log(f"Segment {i + 1}/{len(segs)}: {dur:.2f}s of audio in {dt:.2f}s (RTF {dt / dur:.2f})")
             arrays.append(wav2d)
@@ -302,7 +255,7 @@ class GenerationService:
             if pause.shape[0]:
                 merged.append(pause)
                 cursor += pause.shape[0]
-        return SynthOutput(np.concatenate(merged, axis=0), sr, records, gen_total, warnings)
+        return SynthOutput(np.concatenate(merged, axis=0), sr, records, gen_total, speaker.warnings, sources)
 
     def _run_tts(self, ctx: JobContext, request: dict[str, Any]) -> None:
         gen_id = request["generation_id"]
@@ -327,15 +280,16 @@ class GenerationService:
     def _execute(self, ctx: JobContext, meta: GenerationMeta) -> None:
         wall0 = time.perf_counter()
         ctx.stage("preparing", "Checking voice and text")
-        voice = self.resolve_voice(meta.params)
+        engine = self.engines.get(meta.engine)
+        voice = engine.select_voice(meta.params, engine.parse_settings(meta.engine_settings))
         ctx.check_cancel()
-        ctx.stage("loading_model", "Loading VoxCPM2" if not self.engine.is_loaded() else "Model ready")
-        info = self.models.ensure_loaded(ctx.log, lora_checkpoint=meta.params.lora_checkpoint)
+        info = engine.prepare(ctx, meta.params)
         ctx.set_runtime(info)
         meta.runtime = info
+        meta.synthetic = engine.is_synthetic()
         ctx.check_cancel()
         ctx.stage("generating", "Generating speech", 0.0)
-        out = self.synthesize_script(ctx, meta.script, meta.params, voice, work_dir=self.dir(meta.id), tag="seg")
+        out = self.synthesize_script(ctx, meta.script, meta.params, voice, engine=engine, work_dir=self.dir(meta.id), tag="seg")
         ctx.stage("processing_audio", "Saving and verifying audio")
         settings = self.get_settings()
         quality = settings.default_quality
@@ -359,7 +313,6 @@ class GenerationService:
             s.spoken_text != s.text for s in out.segments) else None
         meta.elapsed_s = round(time.perf_counter() - wall0, 2)
         meta.realtime_factor = round(out.generation_seconds / meta.duration_s, 3) if meta.duration_s else None
-        meta.model_id = MODEL_ID
         meta.status = "completed"
         self.save(meta)
         if meta.kind == "sample" and meta.profile_id:

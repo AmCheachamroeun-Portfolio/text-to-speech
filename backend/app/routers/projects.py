@@ -12,9 +12,10 @@ from pydantic import BaseModel
 from ..api_common import get_ctx, require_confirm
 from ..context import AppContext
 from ..core.errors import NotFound
-from ..core.safe import sanitize_filename
+from ..core.safe import attachment_header, sanitize_filename
 from ..schemas import ExportRequest, ProjectCreate, ProjectUpdate, ScenesGenerateRequest, ScenesReplace, SubtitleCue
 from ..services.exports import ExportScene, ExportSource
+from ..services.generation import MODEL_IDS
 from ..services.subtitles import cues_to_json, frame_at_samples, to_srt, to_vtt
 from ..services.text import scene_heading_and_body, split_into_scenes
 
@@ -182,7 +183,7 @@ def project_subtitles_file(project_id: str, fmt: Literal["srt", "vtt", "json"], 
         body, mime = json.dumps(cues_to_json(cues, p.fps), ensure_ascii=False, indent=2), "application/json"
     stem = sanitize_filename(p.name, default="subtitles")
     return PlainTextResponse(body, media_type=f"{mime}; charset=utf-8",
-                             headers={"Content-Disposition": f'attachment; filename="{stem}.{fmt}"'})
+                             headers={"Content-Disposition": attachment_header(f"{stem}.{fmt}")})
 
 
 @router.post("/projects/{project_id}/export")
@@ -196,13 +197,17 @@ def export_project(project_id: str, body: ExportRequest, ctx: AppContext = Depen
         scenes.append(ExportScene(id=t.scene.id, order=len(scenes) + 1, title=t.scene.title, text=t.scene.text,
                                   audio_path=t.audio_path, segments=t.scene.segments,
                                   pause_after_s=t.pause_samples / tl.sample_rate))
+    engine = ctx.projects.engine_for(p)
+    cloning = engine.capabilities.get("voice_cloning", False)
     profile_name = None
-    if p.default_profile_id:
+    if cloning and p.default_profile_id:
         try:
             profile_name = ctx.profiles.get(p.default_profile_id).name
         except Exception:  # noqa: BLE001
             profile_name = None
+    params = p.params.model_dump(mode="json") if cloning else ctx.projects.settings_for(p, engine)
     src = ExportSource(name=p.name, script="\n\n".join(s.text for s in p.scenes if s.text.strip()), scenes=scenes,
-                       params=p.params.model_dump(mode="json"), profile_name=profile_name,
+                       params=params, profile_name=profile_name, engine=engine.id,
+                       model_id=MODEL_IDS.get(engine.id, engine.id),
                        manual_cues=p.subtitle_cues_manual, default_fps=p.fps)
     return ctx.exports.export(src, body)

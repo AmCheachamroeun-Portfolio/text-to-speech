@@ -1,6 +1,52 @@
-# PROGRESS — Phase 6: narration production and Tech Video Studio integration
+# PROGRESS — Phase 6.1: two speech engines and a lightweight (Lite) installation
 
-Canonical rules for agents are in [AGENTS.md](AGENTS.md). Last updated 2026-12-10 (follow-up fix below). Nothing is committed or pushed.
+Canonical rules for agents are in [AGENTS.md](AGENTS.md). Last updated 2026-12-10. Nothing is committed or pushed.
+
+## Plan
+1. Put an engine interface in front of speech generation (`backend/app/services/tts_engines/`). Jobs, audio, timeline,
+   captions, history and export stay shared; only "turn this text into audio" differs per engine.
+2. Add Microsoft Edge TTS (online, `edge-tts`) next to VoxCPM2 (local).
+3. Screens: engine selector; each engine shows only its own controls (hidden, not disabled).
+4. `./start.sh --lite` / `--full` / default.
+5. Tests, docs, Lite verification without PyTorch, Tech Video Studio import check.
+
+## Compatibility rules (do not break)
+- A project or generation without an `engine` field is VoxCPM2.
+- Never add fields to `GenerationParams` and never change the VoxCPM2 fingerprint payload: doing so would mark every
+  existing recording "outdated". Edge settings live in `engine_settings`.
+- Switching engine or voice never deletes or regenerates audio.
+
+## Status
+- [x] Engine interface, VoxCPM2 and Edge engines, `/api/engines` routes, per-engine settings, voice-mixing warning
+- [x] Screens: selector on Text to Speech and Batch Studio, only the chosen engine's controls shown
+- [x] `./start.sh --lite` / `--full` / default
+- [x] Tests: 206 backend pass + 12 opt-in Tech Video Studio tests pass; 55 frontend pass; lint, types, build clean
+- [x] Lite install and workflow without PyTorch (Linux, Edge stand-in)
+- [x] Real Tech Video Studio import and video-length calculation (stand-in audio; no MP4 rendered)
+- [x] Documentation (`docs/speech-engines.md` is the main page), `scripts/verify-edge-tts.sh`
+- [ ] Real Edge generation and listening (needs the user's network)
+- [ ] Real VoxCPM2 inference and the real `tech-studio-demo-v3` after this change (needs the user's Mac)
+
+## Two older bugs found and fixed along the way
+- Subtitle downloads failed with a server error for Khmer titles or project names (HTTP headers are Latin-1).
+- A Tech Video Studio ZIP had a wrapping folder. Studio's `--dry-run` accepts that, but a real import fails while writing.
+  ZIPs now have the files at the top; the import checks do a real import into a temporary folder. ZIPs exported earlier
+  need to be exported again (or unzipped and imported as a folder).
+
+## Unverified
+- Real Edge generation: the speech service is blocked from the development sandbox.
+- Real VoxCPM2 inference after this change.
+- Anything on macOS itself (checks ran on Linux).
+
+## Next steps (user)
+1. `./start.sh --full` on the personal computer, or `./start.sh --lite` on the work laptop.
+2. `./scripts/verify-edge-tts.sh`, then listen to the files.
+3. Open `tech-studio-demo-v3`: everything should still show as ready.
+4. Review the changes and commit when happy.
+
+---
+
+# Earlier: Phase 6 — narration production and Tech Video Studio integration
 
 ## Done and verified (automated)
 - Exact copy of the Tech Video Studio narration schema 1.0.0 with provenance: `contracts/tech-video-studio/` (source commit `5b412f6b`, SHA-256 `87c9aeb4...`).

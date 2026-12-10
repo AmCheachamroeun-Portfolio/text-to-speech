@@ -4,11 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "@/api/client";
 import { useProfiles } from "@/api/queries";
 import type { GenerationMeta, GenerationParams, JobSummary } from "@/api/types";
+import { EdgeVoicePanel } from "@/components/EdgeVoicePanel";
+import { EngineGate } from "@/components/EngineGate";
+import { EngineSelector } from "@/components/EngineSelector";
 import { GenerationResult } from "@/components/GenerationResult";
-import { ModelGate } from "@/components/ModelGate";
-import { defaultParams, ParamsPanel } from "@/components/ParamsPanel";
+import { defaultParams, ParamsPanel, SharedOptions } from "@/components/ParamsPanel";
 import { Button, Card, ErrorNotice, Field, PageHeader, TextArea, TextInput } from "@/components/ui";
+import { EDGE, edgeVoiceLabel, sharedParams } from "@/lib/engines";
 import { formatDuration, hasKhmer } from "@/lib/format";
+import { useActiveEngine, useEnginePrefs } from "@/store/engine";
 import { useJobs } from "@/store/jobs";
 import { useUi } from "@/store/ui";
 
@@ -26,7 +30,11 @@ function loadDraft(): string {
 export function StudioPage() {
   const [text, setText] = useState(loadDraft);
   const [title, setTitle] = useState("");
-  const [params, setParams] = useState<GenerationParams>(() => defaultParams());
+  const engine = useActiveEngine();
+  const online = engine === EDGE;
+  const { edge, setEdge, setEngine } = useEnginePrefs();
+  const [params, setLocalParams] = useState<GenerationParams>(() => useEnginePrefs.getState().voxcpm ?? defaultParams());
+  const setParams = (next: GenerationParams) => { setLocalParams(next); useEnginePrefs.getState().setVoxcpm(next); };
   const [generationId, setGenerationId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const profiles = useProfiles();
@@ -41,8 +49,8 @@ export function StudioPage() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: () => api.get<{ settings: { generation: Partial<GenerationParams>; default_profile_id: string | null } }>("/settings") });
   useEffect(() => {
     const s = settings.data?.settings;
-    if (!s) return;
-    setParams((p) => ({ ...p, ...(s.generation as Partial<GenerationParams>), profile_id: p.profile_id ?? s.default_profile_id }));
+    if (!s || useEnginePrefs.getState().voxcpm) return;   // keep what you already changed in this session
+    setLocalParams((p) => ({ ...p, ...(s.generation as Partial<GenerationParams>), profile_id: p.profile_id ?? s.default_profile_id }));
     // Apply stored defaults only once, when they first arrive.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.isSuccess]);
@@ -54,27 +62,32 @@ export function StudioPage() {
   useEffect(() => {
     if (!text.trim()) { setEstimate(null); setSegCount(0); return; }
     const t = setTimeout(() => {
-      api.post<{ estimated_seconds: number }>("/tts/estimate", { text }).then((r) => setEstimate(r.estimated_seconds)).catch(() => setEstimate(null));
+      api.post<{ estimated_seconds: number }>("/tts/estimate", { text, engine }).then((r) => setEstimate(r.estimated_seconds)).catch(() => setEstimate(null));
       api.post<{ count: number }>("/tts/segments", { text }).then((r) => setSegCount(r.count)).catch(() => setSegCount(0));
     }, 500);
     return () => clearTimeout(t);
-  }, [text]);
+  }, [text, engine]);
 
   const generate = useMutation({
-    mutationFn: () => api.post<{ generation: GenerationMeta; job: JobSummary }>("/tts", { text, title: title.trim(), params }),
+    // Only the selected engine's settings leave this page: Edge TTS gets no cloning or model option, VoxCPM2 no Edge setting.
+    mutationFn: () => api.post<{ generation: GenerationMeta; job: JobSummary }>("/tts", online
+      ? { text, title: title.trim(), engine, params: sharedParams(params), engine_settings: edge }
+      : { text, title: title.trim(), engine, params }),
     onSuccess: (r) => { setGenerationId(r.generation.id); setJobId(r.job.id); },
     onError: (e) => { const m = errorMessage(e); toast({ kind: "error", title: m.message, body: m.hint ?? undefined }); },
   });
 
   const running = !!job && ["queued", "preparing", "loading_model", "generating", "processing_audio"].includes(job.status);
   const khmer = useMemo(() => hasKhmer(text), [text]);
-  const needsProfile = (params.mode === "clone" || params.mode === "clone_hifi") && !params.profile_id;
+  const needsProfile = !online && (params.mode === "clone" || params.mode === "clone_hifi") && !params.profile_id;
+  const wrongLanguage = online && khmer && !edge.voice.startsWith("km-");
   const chars = [...text].length;
 
   return (
     <>
       <PageHeader title="Text to Speech" description="Type or paste Khmer, English or a mix. Your text is shown exactly as you wrote it; only the audio is adjusted." />
-      <div className="mb-5"><ModelGate /></div>
+      <EngineSelector className="mb-5" value={engine} onChange={(e) => { setEngine(e); generate.reset(); }} />
+      <EngineGate engine={engine} className="mb-5 empty:hidden" />
       <div className="grid grid-cols-5 gap-6">
         <div className="col-span-3 space-y-4">
           <Card>
@@ -100,15 +113,25 @@ export function StudioPage() {
                 {needsProfile && <span className="text-xs text-muted">Choose a voice profile first.</span>}
                 {running && job && <span className="text-xs text-muted">{job.stage_label}</span>}
               </div>
+              {wrongLanguage && <p className="text-xs text-warn">{edgeVoiceLabel(edge.voice)} is not a Khmer voice, so Khmer words may be skipped. Choose a Khmer voice for this script.</p>}
               <ErrorNotice error={generate.error} />
             </div>
           </Card>
           {generationId && <GenerationResult id={generationId} onRegenerated={(id) => setGenerationId(id)} />}
         </div>
         <div className="col-span-2">
-          <Card title="Voice and style">
-            <ParamsPanel params={params} onChange={setParams} profiles={profiles.data?.items ?? []} checkpoints={(checkpoints.data?.items ?? []).map((c) => c.name)} />
-          </Card>
+          {online ? (
+            <Card title="Neural voice">
+              <div className="space-y-5">
+                <EdgeVoicePanel settings={edge} onChange={setEdge} />
+                <SharedOptions params={params} onChange={setParams} />
+              </div>
+            </Card>
+          ) : (
+            <Card title="Voice and style">
+              <ParamsPanel params={params} onChange={setParams} profiles={profiles.data?.items ?? []} checkpoints={(checkpoints.data?.items ?? []).map((c) => c.name)} />
+            </Card>
+          )}
         </div>
       </div>
     </>

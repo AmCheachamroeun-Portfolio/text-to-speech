@@ -3,6 +3,7 @@ import { Download, FolderOutput, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { api, errorMessage, url } from "@/api/client";
 import type { GenerationMeta, SubtitleCue, TimingAccuracy } from "@/api/types";
+import { EDGE } from "@/lib/engines";
 import { formatDuration } from "@/lib/format";
 import { hasKhmer } from "@/lib/format";
 import { useUi } from "@/store/ui";
@@ -77,11 +78,15 @@ export function GenerationResult({ id, onRegenerated }: { id: string; onRegenera
             <a key={f} className="inline-flex" href={url(`/generations/${id}/subtitles.${f}`)} download><Button size="sm" variant="ghost">{f.toUpperCase()}</Button></a>
           ))}
           <AccuracyBadge value={gen.subtitle_accuracy} />
+          {gen.engine === EDGE ? <Badge tone="accent">Edge TTS{gen.voice_label ? ` · ${gen.voice_label}` : ""}</Badge> : <Badge>VoxCPM2</Badge>}
           {gen.profile_name && <Badge>{gen.profile_name}</Badge>}
+          {gen.synthetic && <Badge tone="warn" title="Produced by a test engine, not real speech">Test audio</Badge>}
         </div>
         <button className="text-[13px] font-medium text-accent hover:underline" onClick={() => setShowCues(!showCues)}>{showCues ? "Hide" : "Show"} subtitle cues ({gen.subtitles.length})</button>
         {showCues && <CueTable cues={gen.subtitles} khmer={khmer} />}
-        <p className="text-xs text-muted">AI-generated audio. Please label it as such when you publish it, and only publish voices you own or have permission to use. No word-level timing is available.</p>
+        <p className="text-xs text-muted">AI-generated audio. Please label it as such when you publish it{gen.engine === EDGE
+          ? "; it uses a Microsoft neural voice, and Microsoft's terms apply to how you use it."
+          : ", and only publish voices you own or have permission to use."} No word-level timing is available.</p>
       </div>
     </Card>
   );

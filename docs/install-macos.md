@@ -13,12 +13,19 @@ brew install python@3.12 node ffmpeg
   before you start), plus room for audio. The app refuses to download or generate when free space falls below the
   limit in Settings → Runtime (default 10 GB).
 
-## 2. Set up
+## 2. Choose what to install
+
+* **Lite** (`./start.sh --lite`): Microsoft Edge TTS only. No PyTorch, no model, a few hundred MB.
+* **Full** (`./start.sh --full`): also VoxCPM2 with voice cloning. Several GB.
+
+See [speech-engines.md](speech-engines.md). The steps below describe a full install; in Lite, skip the runtime and model.
+
+## 3. Set up
 
 Open Terminal in the project folder (the one containing `start.sh`; works with spaces in the path) and run:
 
 ```bash
-./start.sh
+./start.sh --full
 ```
 
 On the first run it calls the existing scripts for you, asking before anything large:
@@ -31,7 +38,7 @@ On the first run it calls the existing scripts for you, asking before anything l
 Use `./start.sh --setup` to install without starting, and `./start.sh --check` to see what is installed. Later runs do
 not reinstall anything (a package list that changed is detected and refreshed).
 
-## 3. First run
+## 4. First run
 
 Open http://localhost:8000 → **Models** → **Download model** → **Run a test generation**.
 

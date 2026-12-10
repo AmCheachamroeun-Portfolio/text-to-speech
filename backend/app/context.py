@@ -22,6 +22,10 @@ from .services.profiles import ProfileService
 from .services.projects import ProjectService
 from .services.pronunciation import PronunciationStore
 from .services.training import TrainingService
+from .services.tts_engines import EngineRegistry
+from .services.tts_engines.edge import EdgeSpeechEngine
+from .services.tts_engines.edge_client import EdgeClient
+from .services.tts_engines.voxcpm import VoxCPMSpeechEngine
 
 # No telemetry from any dependency.
 for _k, _v in {"HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1", "GRADIO_ANALYTICS_ENABLED": "False",
@@ -34,7 +38,8 @@ class AppContext:
     paths: Paths
     settings_store: SettingsStore
     settings: AppSettings
-    engine: Engine
+    engine: Engine                    # the VoxCPM2 model runtime
+    engines: EngineRegistry           # every selectable speech engine
     jobs: JobManager
     models: ModelManager
     profiles: ProfileService
@@ -82,7 +87,8 @@ def cleanup_temp(temp: Path, max_age_hours: int) -> int:
     return removed
 
 
-def build_context(root: Path | None = None, engine: Engine | None = None) -> AppContext:
+def build_context(root: Path | None = None, engine: Engine | None = None,
+                  edge_client: EdgeClient | None = None) -> AppContext:
     root = (root or project_root()).resolve()
     base = resolve_paths(root)
     store = SettingsStore(base.settings_file)
@@ -104,7 +110,11 @@ def build_context(root: Path | None = None, engine: Engine | None = None) -> App
     profiles = ProfileService(paths.profiles, paths.temp)
     editor = EditorService(paths.editor, paths.temp)
     pronunciation = PronunciationStore(paths.storage / "pronunciation.json")
-    generation = GenerationService(paths, get_settings, eng, models, profiles, pronunciation, jobs)
+    engines = EngineRegistry([
+        VoxCPMSpeechEngine(eng, models, profiles),
+        EdgeSpeechEngine(edge_client or EdgeClient(), paths.storage / "engines", paths.temp),
+    ])
+    generation = GenerationService(paths, get_settings, eng, models, profiles, pronunciation, jobs, engines)
     projects = ProjectService(paths, get_settings, generation, pronunciation, jobs)
     narration = NarrationService(paths, get_settings, generation, pronunciation, jobs, projects)
     history = HistoryService(generation, projects)
@@ -113,7 +123,7 @@ def build_context(root: Path | None = None, engine: Engine | None = None) -> App
     training = TrainingService(paths, get_settings, datasets, jobs, unload_model=lambda: models.unload(force=True),
                                model_loaded=eng.is_loaded)
     models.training_active = lambda: training.is_running
-    ctx = AppContext(paths, store, settings, eng, jobs, models, profiles, editor, pronunciation, generation, projects,
+    ctx = AppContext(paths, store, settings, eng, engines, jobs, models, profiles, editor, pronunciation, generation, projects,
                      narration, history, exports, datasets, training, settings_problem=store.load_problem)
     holder["ctx"] = ctx
     models.start_idle_watcher()

@@ -61,7 +61,7 @@ def build_document(project: Project, tl: Timeline, *, audio_file: str, duration_
     ext: dict[str, Any] = {
         "timing": {
             "segmentBoundaries": "measured: exact sample positions of each generated clip in the assembled narration",
-            "words": "not provided: the voice engine gives no word timing",
+            "words": "not provided: no word timing is produced or estimated",
             "rounding": "milliseconds are rounded half up from absolute sample positions (no cumulative drift)",
         },
         "contractSchemaSha256": contract.schema_sha256(),

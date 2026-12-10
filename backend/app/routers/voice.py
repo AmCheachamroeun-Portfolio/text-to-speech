@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from ..api_common import discard, get_ctx, require_confirm, save_upload
 from ..context import AppContext
 from ..core.errors import NotFound, ValidationFailed
-from ..core.safe import safe_join, sanitize_filename
+from ..core.safe import attachment_header, safe_join, sanitize_filename
 from ..schemas import (
     ExportRequest,
     ProfileCreate,
@@ -325,11 +325,12 @@ def editor_export(item_id: str, version_id: str, body: EditorExport, ctx: AppCon
 # =============================================================================== text-to-speech
 class TextBody(BaseModel):
     text: str = Field("", max_length=200_000)
+    engine: str = Field("voxcpm2", max_length=40)      # estimates are learned per engine
 
 
 @router.post("/tts/estimate")
 def tts_estimate(body: TextBody, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
-    out = ctx.generation.estimate(body.text)
+    out = ctx.generation.estimate(body.text, body.engine)
     out["language"] = detect_language(body.text)
     return out
 
@@ -416,7 +417,7 @@ def _generation_source(ctx: AppContext, gen_id: str) -> ExportSource:
         name=meta.title, script=meta.script,
         scenes=[ExportScene(id=meta.id, order=1, title=meta.title, text=meta.script, audio_path=wav, segments=meta.segments)],
         params=meta.params.model_dump(mode="json"), runtime=meta.runtime, profile_name=meta.profile_name,
-        model_id=meta.model_id, manual_cues=manual, default_fps=ctx.settings.remotion_fps)
+        model_id=meta.model_id, engine=meta.engine, manual_cues=manual, default_fps=ctx.settings.remotion_fps)
 
 
 def _export_generation(ctx: AppContext, gen_id: str, req: ExportRequest) -> dict[str, Any]:
@@ -467,7 +468,7 @@ def subtitles_file(gen_id: str, fmt: Literal["srt", "vtt", "json"], split: bool 
         body, mime = json.dumps(cues_to_json(cues), ensure_ascii=False, indent=2), "application/json"
     stem = sanitize_filename(meta.title, default="subtitles")
     return PlainTextResponse(body, media_type=f"{mime}; charset=utf-8",
-                             headers={"Content-Disposition": f'attachment; filename="{stem}.{fmt}"'})
+                             headers={"Content-Disposition": attachment_header(f"{stem}.{fmt}")})
 
 
 # =============================================================================== history

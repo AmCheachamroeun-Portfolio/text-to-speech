@@ -9,6 +9,16 @@
 * **Remotion**: the exported JSON/README was not rendered in Remotion.
 * Safari and Firefox were not tested; the interface was exercised in Chromium only.
 
+**Microsoft Edge TTS (Phase 6.1)**
+* **No real Edge generation was run where this was built** (the network there refuses Microsoft's speech host). Tests use a
+  stand-in that returns tones. Run `./scripts/verify-edge-tts.sh` and listen, including the Khmer voices and the technical
+  terms.
+* It is an unofficial use of an online service: it can change, limit or stop working without notice.
+* No voice cloning. One voice per project (no per-phrase Edge voice). 24 kHz MP3 from the service; no word timing (the
+  service's boundary events are not used).
+* Work networks that inspect HTTPS will fail certificate checks; PAC-file proxies are not supported.
+* Cancel stops an Edge request quickly, but text already sent has been sent.
+
 **Narration production (Phase 6)**
 * The generation pipeline for narration phrases is automatically tested with the fake engine only. **Real VoxCPM2 narration**
   (voice consistency across phrases, Khmer quality, speed) is not verified: follow the checklist in [testing-report.md](testing-report.md).
@@ -40,4 +50,4 @@
 
 **Rough edges to expect**
 * Memory estimates (6/8/10 GB) are built-in planning numbers, not measurements.
-* Cancel takes effect between text segments, not in the middle of one.
+* VoxCPM2 cancel takes effect between text segments, not in the middle of one.

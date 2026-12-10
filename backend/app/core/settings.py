@@ -100,6 +100,12 @@ class Paths:
             p.mkdir(parents=True, exist_ok=True)
 
 
+def app_mode() -> str:
+    """How the app was started: "lite" (never load local AI libraries), "full", or "auto" (use what is installed)."""
+    mode = os.environ.get("VCS_MODE", "").strip().lower()
+    return mode if mode in ("lite", "full") else "auto"
+
+
 def project_root() -> Path:
     env = os.environ.get("VCS_ROOT")
     return Path(env).expanduser().resolve() if env else Path(__file__).resolve().parents[3]

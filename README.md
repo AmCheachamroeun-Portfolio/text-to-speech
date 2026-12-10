@@ -1,31 +1,44 @@
 # Voice Cloning Studio
 
-A private, local app that turns text (Khmer, English or both) into speech and can clone **your own voice** (or a voice
-you have permission to use) with the open **VoxCPM2** speech model.
+A private app that turns text (Khmer, English or both) into speech. It has two speech engines:
 
-Everything runs on your computer. There is no account, cloud service, database, paid API or telemetry. Your recordings
-and generated audio stay inside this folder.
+* **VoxCPM2** runs on your computer and can clone **your own voice** (or a voice you have permission to use).
+* **Microsoft Edge TTS** is an online service with ready-made voices. No model or PyTorch to install. It cannot clone voices.
+
+There is no account, database, paid API or telemetry. Your projects, recordings and audio stay inside this folder.
+**The one exception to "everything is local": when you choose Edge TTS, the text to be spoken is sent to Microsoft.**
 
 ```
-Browser  →  one local server (FastAPI, 127.0.0.1 only)  →  VoxCPM2 model  →  files in this folder
+Browser  →  one local server (FastAPI, 127.0.0.1 only)  ┬→  VoxCPM2 model on this computer  ┬→  files in this folder
+                                                        └→  Microsoft Edge TTS (internet)   ┘
 ```
 
-There is **one** program to run. The same server shows the web interface and runs the speech model, so there is no
+There is **one** program to run. The same server shows the web interface and runs the speech engines, so there is no
 separate AI server or database to start.
+
+| You want | Run |
+| --- | --- |
+| Edge voices only, small install (for example a work laptop) | `./start.sh --lite` |
+| Both engines, including voice cloning | `./start.sh --full` |
+| Whatever is already installed | `./start.sh` |
+
+Details: [Speech engines and install modes](docs/speech-engines.md).
 
 ## Quick start (macOS)
 
 Open Terminal in this folder (the one containing `start.sh`) and run:
 
 ```bash
-./start.sh
+./start.sh --full      # both engines
+./start.sh --lite      # or: Microsoft Edge TTS only
 ```
 
-That is the same command for the first run and every day after.
+After the first time, plain `./start.sh` is enough (use `--lite` again, or `VCS_MODE=lite` in `.env`, to stay in Lite).
 
-* **First run:** it checks your tools, creates the Python environment, installs the packages, builds the web
-  interface, and then **asks before** anything large: installing PyTorch + VoxCPM (several GB) or installing missing
-  tools with Homebrew. Say `n` to skip a step; nothing large is downloaded without your yes.
+* **First run:** it checks your tools, creates the Python environment, installs the packages and builds the web
+  interface. With `--full` it then **asks before** anything large: PyTorch + VoxCPM (several GB). It also asks before
+  installing missing tools with Homebrew. Nothing large is downloaded without your yes. Plain `./start.sh` and `--lite`
+  never install PyTorch.
 * **Later runs:** it sees everything is installed, does not reinstall anything, starts the server, waits until it
   answers, prints the address and opens your browser at **http://localhost:8000**.
 * **Stop:** press **Ctrl+C** in the Terminal window. It shuts the server down completely.
@@ -36,6 +49,8 @@ used by something else, it tells you what and stops, and never kills another pro
 | Command | What it does |
 | --- | --- |
 | `./start.sh` | Set up if needed, start the app, open the browser |
+| `./start.sh --lite` | The same, Edge TTS only: PyTorch and VoxCPM2 are never installed, loaded or downloaded |
+| `./start.sh --full` | The same, with both engines (asks before the large installs) |
 | `./start.sh --setup` | Install or refresh dependencies only, then exit |
 | `./start.sh --check` | Report tools, packages, hardware and model status. Starts nothing |
 | `./start.sh --dev` | Developer mode: Vite on http://localhost:5173 with an auto-reloading backend |
@@ -46,13 +61,13 @@ used by something else, it tells you what and stops, and never kills another pro
 
 * macOS (Apple Silicon or Intel) with **Python 3.10, 3.11 or 3.12**, **Node 18+** and **FFmpeg**.
   If any are missing, `./start.sh` offers to install them with Homebrew (`brew install python@3.12 node ffmpeg`).
-* Free disk space for PyTorch and the model (several GB each; the Models page shows the model size before you
+* Lite needs only a few hundred MB. For VoxCPM2: free disk space for PyTorch and the model (several GB each; the Models page shows the model size before you
   download). The app refuses to download or generate when free space is below the limit in Settings (default 10 GB).
 * Memory: see [Hardware requirements](#hardware-requirements).
 
 ## Download the model
 
-The speech model is **not** downloaded by `./start.sh --setup`. After the app opens:
+*Only for VoxCPM2. Edge TTS needs no model.* The speech model is **not** downloaded by `./start.sh --setup`. After the app opens:
 
 1. Go to **Models** and press **Download model**. It can be cancelled and resumed; it continues from the bytes already
    on disk.
@@ -66,11 +81,12 @@ Where it goes: `models/voxcpm2/` inside this folder. Model files are never re-do
 
 ## Generate speech
 
-1. Open **Text to Speech**.
+1. Open **Text to Speech** and pick a **Speech engine**.
 2. Type or paste your script: Khmer, English or a mix. The *Mixed sample* button fills in an example.
-3. Choose a voice mode (plain voice, or one of the cloning modes once you have a voice profile).
+3. VoxCPM2: choose a voice mode (plain voice, or one of the cloning modes once you have a voice profile).
+   Edge TTS: choose a voice (for Khmer, Piseth or Sreymom) and press **Preview voice** if you like.
 4. Press **Generate speech**, then play the preview in the page.
-5. Download as **WAV** (full quality, 48 kHz from VoxCPM2) or **MP3** (made with FFmpeg), and optionally subtitles.
+5. Download as **WAV** (48 kHz from VoxCPM2; 24 kHz from Edge) or **MP3** (made with FFmpeg), and optionally subtitles.
 
 ## Clone your own voice
 
@@ -80,7 +96,8 @@ Where it goes: `models/voxcpm2/` inside this folder. Model files are never re-do
 4. In **Text to Speech**, choose *Controllable cloning* (or *High-fidelity cloning* for the closest match), pick your
    profile and generate.
 
-Only clone voices you own or have clear permission to use. Voice recordings are never uploaded anywhere.
+Only clone voices you own or have clear permission to use. Voice recordings are never uploaded anywhere (Edge TTS receives
+text only).
 
 ## Where your files are
 
@@ -126,7 +143,10 @@ checks, and the `./start.sh` behaviours listed in the testing report (first run,
 conflicts, already running, missing tools, backend crash, paths with spaces, Ctrl+C and signal shutdown with no
 orphan processes). These automated tests use a clearly labelled **fake engine** that produces tones, not speech.
 
-**Not verified yet, because the build environment had no model, no GPU and no Mac:**
+**Not verified yet, because the build environment had no model, no GPU, no Mac and no route to Microsoft:**
+
+* **Real Edge TTS speech.** The code was tested with a stand-in that returns tones. Run `./scripts/verify-edge-tts.sh`
+  and listen.
 
 * Real VoxCPM2 speech output, **Khmer pronunciation quality**, voice-cloning quality, and **Apple-GPU (MPS)
   acceleration**. The adapter was checked against the real `voxcpm` 2.0.3 package signatures, but no real audio has
@@ -145,7 +165,8 @@ More in [docs/known-limitations.md](docs/known-limitations.md).
 | Python, Node or FFmpeg missing | Let `./start.sh` install them with Homebrew, or run `brew install python@3.12 node ffmpeg` |
 | "Port 8000 is in use" | The script shows which program holds it and does not touch it. Quit that program, or set `VCS_PORT=8001` in `.env` |
 | The page opens but shows "Cannot reach the backend" | The server stopped. Run `./start.sh` again and read `storage/logs/app.log` |
-| Models page says the runtime is not installed | Run `./start.sh --setup` and answer `y` to the AI runtime step |
+| Models page says the runtime is not installed | Run `./start.sh --full` and answer `y` to the AI runtime step |
+| Edge TTS says it cannot connect or was refused | See [network problems](docs/speech-engines.md#network-problems). Do not work around a workplace block |
 | Download fails or stops | Press **Resume**; check free disk space; try `HF_ENDPOINT` |
 | Model fails to load / very slow | Probably out of memory. Close other apps, or set Settings → Runtime → Device to CPU |
 
@@ -171,7 +192,7 @@ text-to-speech and cloning flow above.
 
 ## Documentation
 
-[Concepts](docs/concepts.md) · [Architecture](docs/architecture.md) · [Install (macOS)](docs/install-macos.md) ·
+[Speech engines and install modes](docs/speech-engines.md) · [Concepts](docs/concepts.md) · [Architecture](docs/architecture.md) · [Install (macOS)](docs/install-macos.md) ·
 [Hardware](docs/hardware.md) · [Model setup](docs/model-setup.md) · [Text to Speech guide](docs/tts-guide.md) ·
 [Cloning guide](docs/cloning-guide.md) · [Reference recording tips](docs/reference-recording.md) ·
 [Fine-tuning](docs/finetuning.md) · [Exports and Remotion](docs/exports-remotion.md) ·
@@ -179,6 +200,8 @@ text-to-speech and cloning flow above.
 [Shared schema](docs/shared-schema.md) · [API](docs/api.md) ·
 [Troubleshooting](docs/troubleshooting.md) · [Known limitations](docs/known-limitations.md) ·
 [Testing report](docs/testing-report.md) · [Licenses and responsible use](docs/licenses.md)
+
+Real checks you run yourself: `./scripts/verify-edge-tts.sh` (Edge) and `./scripts/verify-real-inference.sh` (VoxCPM2).
 
 For developers: `./scripts/test.sh` runs lint, type checks, all tests and the production build. The scripts in
 `scripts/` are the building blocks `./start.sh` reuses; you normally never call them directly.

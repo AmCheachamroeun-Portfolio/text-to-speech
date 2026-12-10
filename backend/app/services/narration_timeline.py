@@ -14,7 +14,7 @@ What is measured and what is not
   file. The clip includes a short natural lead-in/lead-out (about 40 ms) kept by the generation pipeline.
 * ``speech_start``/``speech_end`` are an **amplitude-threshold estimate** of where the voice is audible. They are not
   forced alignment and are never presented as word or syllable timing.
-* There is no word-level timing, because VoxCPM2 provides none and no aligner is bundled.
+* There is no word-level timing: no aligner is bundled and engine timing hints are not used, so none is invented.
 """
 
 from __future__ import annotations
@@ -127,7 +127,8 @@ def build_timeline(project: Project) -> Timeline | None:
             idx += 1
     if not usable:
         return None
-    sr = usable[0][3].sample_rate or 0
+    # engines differ in sample rate: assemble at the highest one, so no clip loses detail
+    sr = max(ph.sample_rate or 0 for _, _, _, ph in usable)
     entries: list[Entry] = []
     for idx, si, scene, ph in usable:
         csr, frames = ph.sample_rate or sr, ph.frames or 0
@@ -205,7 +206,7 @@ def accuracy_notes() -> dict[str, str]:
     return {
         "clip_boundaries": "Measured: exact sample positions of each generated clip inside the assembled narration.",
         "speech_boundaries": "Estimated from audio amplitude (threshold), not forced alignment. Informational only.",
-        "words": "Not provided: VoxCPM2 gives no word timing and no aligner is bundled. Never estimated.",
+        "words": "Not provided: no aligner is bundled and engine timing hints are not used. Never estimated.",
         "rounding": "Milliseconds come from absolute sample positions rounded half up, so there is no cumulative drift.",
     }
 

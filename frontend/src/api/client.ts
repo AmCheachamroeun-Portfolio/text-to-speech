@@ -27,7 +27,7 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, { code: "http_error", message: `The request failed (${res.status}).`, hint: "Check that the backend is running." });
 }
 
-async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, form?: FormData, as: "json" | "blob" = "json"): Promise<T> {
   const init: RequestInit = { method };
   if (form) init.body = form;
   else if (body !== undefined) {
@@ -42,6 +42,7 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
   }
   if (!res.ok) throw await parseError(res);
   if (res.status === 204) return undefined as T;
+  if (as === "blob") return (await res.blob()) as T;
   return (await res.json()) as T;
 }
 
@@ -52,6 +53,7 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   del: <T>(path: string, confirm = true) => request<T>("DELETE", path + (confirm ? (path.includes("?") ? "&" : "?") + "confirm=true" : "")),
   upload: <T>(path: string, form: FormData) => request<T>("POST", path, undefined, form),
+  blob: (path: string, body: unknown) => request<Blob>("POST", path, body, undefined, "blob"),
 };
 
 export const url = (path: string) => BASE + path;

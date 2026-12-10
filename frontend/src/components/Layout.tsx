@@ -2,6 +2,8 @@ import clsx from "clsx";
 import { AudioLines, BrainCircuit, Cpu, FileAudio, FolderKanban, History, LayoutDashboard, Mic, Moon, Settings, Sun, SunMoon, UserRound } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useRefreshOnJobFinish } from "@/api/queries";
+import { EDGE } from "@/lib/engines";
+import { useActiveEngine } from "@/store/engine";
 import { useJobs } from "@/store/jobs";
 import { useUi, type ThemePref } from "@/store/ui";
 import { JobsTray } from "./JobsTray";
@@ -29,6 +31,7 @@ const THEMES: { id: ThemePref; icon: typeof Sun; label: string }[] = [
 export function Layout() {
   useRefreshOnJobFinish();
   const connected = useJobs((s) => s.connected);
+  const online = useActiveEngine() === EDGE;
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   return (
@@ -39,7 +42,7 @@ export function Layout() {
           <div className="grid h-8 w-8 place-items-center rounded-[9px] bg-ink text-bg"><AudioLines className="h-4 w-4" /></div>
           <div>
             <p className="text-[14px] font-semibold leading-tight tracking-tight">Voice Cloning Studio</p>
-            <p className="text-[11px] text-muted">Runs on this computer</p>
+            <p className="text-[11px] text-muted">{online ? "Local app · online voices" : "Runs on this computer"}</p>
           </div>
         </div>
         <ul className="space-y-0.5">

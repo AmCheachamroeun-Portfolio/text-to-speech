@@ -7,6 +7,7 @@ import { keys } from "@/api/queries";
 import type { HistoryItem } from "@/api/types";
 import { GenerationResult } from "@/components/GenerationResult";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorNotice, PageHeader, Select, Spinner, TextInput } from "@/components/ui";
+import { EDGE, ENGINE_NAME } from "@/lib/engines";
 import { formatDuration, hasKhmer, relativeTime } from "@/lib/format";
 import { useUi } from "@/store/ui";
 
@@ -54,7 +55,8 @@ export function HistoryPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2"><p className="truncate text-[14px] font-medium">{it.title}</p>
                     {it.status !== "completed" && <Badge tone={it.status === "failed" ? "bad" : "warn"}>{it.status}</Badge>}
-                    <Badge>{it.type === "scenes" ? "Project" : it.type === "sample" ? "Voice test" : it.mode?.replace("_", " ") ?? "tts"}</Badge>{it.profile_name && <Badge tone="accent">{it.profile_name}</Badge>}</div>
+                    <Badge>{it.type === "scenes" ? "Project" : it.type === "sample" ? "Voice test" : it.mode?.replace("_", " ") ?? "tts"}</Badge>{it.profile_name && <Badge tone="accent">{it.profile_name}</Badge>}
+                    {it.engine && <Badge title={it.voice_label ?? undefined}>{ENGINE_NAME[it.engine]}{it.engine === EDGE && it.voice_label ? ` · ${it.voice_label}` : ""}</Badge>}</div>
                   <p className={`mt-0.5 truncate text-[13px] text-muted ${hasKhmer(it.preview) ? "khmer" : ""}`}>{it.preview}</p>
                 </div>
                 <span className="w-16 text-right text-xs tabular-nums text-muted">{formatDuration(it.duration_s)}</span>

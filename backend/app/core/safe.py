@@ -7,6 +7,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from .errors import UnsafePath
 
@@ -37,6 +38,17 @@ def require_id(value: str) -> str:
 
 def utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def attachment_header(filename: str) -> str:
+    """``Content-Disposition`` value for a download.
+
+    HTTP headers are Latin-1 only, so a Khmer (or any non-ASCII) name has to be percent-encoded (RFC 5987).
+    """
+    encoded = quote(filename)
+    if encoded == filename:
+        return f'attachment; filename="{filename}"'
+    return f"attachment; filename*=utf-8''{encoded}"
 
 
 def sanitize_filename(name: str, *, default: str = "file", max_len: int = 80) -> str:

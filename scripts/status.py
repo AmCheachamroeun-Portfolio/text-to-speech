@@ -1,11 +1,12 @@
 """Read-only readiness report used by ``./start.sh --check``. Starts no server and changes nothing.
 
-Reports the AI runtime, detected hardware, and whether the model files are present. "Detected" is never presented as
+Reports the speech engines, the AI runtime, detected hardware, and whether the model files are present. "Detected" is never presented as
 "works": a device counts as verified only if a real test generation recorded it (Models page or verify-real-inference.sh).
 """
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import sys
 from pathlib import Path
@@ -13,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.core.settings import SettingsStore, project_root, resolve_paths  # noqa: E402
+from app.core.settings import SettingsStore, app_mode, project_root, resolve_paths  # noqa: E402
 from app.services import hardware  # noqa: E402
 
 OK, WARN, BAD = "\033[32m✓\033[0m", "\033[33m!\033[0m", "\033[31m✗\033[0m"
@@ -31,15 +32,24 @@ def main() -> int:
     root = project_root()
     settings = SettingsStore(resolve_paths(root).settings_file).load()
     paths = resolve_paths(root, settings)
+    print("Microsoft Edge TTS (online)")
+    try:
+        line(OK, f"edge-tts {importlib.metadata.version('edge-tts')} installed (the service itself is not contacted by this check)")
+    except importlib.metadata.PackageNotFoundError:
+        line(BAD, "edge-tts is not installed: run ./start.sh --setup")
+    if app_mode() == "lite":
+        print("VoxCPM2: off in Lite mode (not imported, nothing downloaded)")
+        print(f"Audio is saved in: {paths.generated}")
+        return 0
     hw = hardware.detect(paths.storage if paths.storage.exists() else root, settings.runtime.device)
 
-    print("AI runtime")
+    print("AI runtime (VoxCPM2)")
     t = hw["runtime"]["torch"]
     line(OK if t["installed"] else BAD, f"PyTorch {t['version']}" if t["installed"] else "PyTorch not installed")
     v = hw["runtime"]["voxcpm_version"]
     line(OK if v else BAD, f"voxcpm {v}" if v else "voxcpm package not installed")
     if not (t["installed"] and v):
-        print("    -> run ./start.sh --setup and accept the AI runtime install")
+        print("    -> only needed for VoxCPM2: run ./start.sh --full and accept the install")
 
     print("Hardware (detected; not proof that it works)")
     acc = hw["acceleration"]

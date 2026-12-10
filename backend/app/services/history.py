@@ -21,6 +21,7 @@ class HistoryService:
             items.append({
                 "id": g.id, "type": g.kind, "title": g.title, "status": g.status, "language": g.language,
                 "profile_id": g.profile_id, "profile_name": g.profile_name, "mode": g.params.mode,
+                "engine": g.engine, "voice_label": g.voice_label,
                 "duration_s": g.duration_s, "created_at": g.created_at, "updated_at": g.updated_at,
                 "preview": g.script[:160], "has_audio": bool(g.audio_file), "has_mp3": bool(g.mp3_file),
                 "error": g.error, "realtime_factor": g.realtime_factor, "_text": g.script.lower()})
@@ -33,6 +34,7 @@ class HistoryService:
                 "id": p.id, "type": "scenes", "title": p.name,
                 "status": "completed" if p.narration_file else "draft", "language": _lang(text),
                 "profile_id": p.default_profile_id, "profile_name": None, "mode": p.params.mode,
+                "engine": p.engine, "voice_label": None,
                 "duration_s": p.narration_duration_s, "created_at": p.created_at, "updated_at": p.updated_at,
                 "preview": text[:160], "has_audio": bool(p.narration_file), "has_mp3": False, "error": None,
                 "realtime_factor": None, "scene_count": len(p.scenes), "scenes_ready": ready, "_text": text.lower()})

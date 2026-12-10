@@ -22,7 +22,7 @@ from typing import Any
 from ..core import jsonio
 from ..core.errors import AppError, Conflict, NotFound, ValidationFailed
 from ..core.safe import new_id, require_id, safe_join, utcnow_iso
-from ..core.settings import Paths
+from ..core.settings import Paths, app_mode
 from ..schemas import TrainingConfig
 from . import hardware
 from .datasets import DatasetService
@@ -79,8 +79,10 @@ class TrainingService:
         hw = hardware.probe_torch()
         reasons: list[str] = []
         experimental = False
-        if not hw["installed"]:
-            reasons.append("PyTorch is not installed (run ./start.sh --setup).")
+        if app_mode() == "lite":
+            reasons.append("Fine-tuning belongs to VoxCPM2, which is turned off in Lite mode. Restart with ./start.sh --full.")
+        elif not hw["installed"]:
+            reasons.append("PyTorch is not installed (run ./start.sh --full).")
         if hw["installed"] and not hw["cuda_available"]:
             if self.get_settings().runtime.allow_unverified_training:
                 experimental = True   # user explicitly opted in; the official docs only list CUDA

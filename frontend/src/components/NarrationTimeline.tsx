@@ -92,7 +92,7 @@ export function NarrationTimeline({ project }: { project: Project }) {
 
   return (
     <div className="space-y-4">
-      {t.synthetic && <Notice tone="warn" title="Test audio">Some of this audio comes from a test engine, not VoxCPM2. It is not speech and must not be published.</Notice>}
+      {t.synthetic && <Notice tone="warn" title="Test audio">Some of this audio comes from a test engine. It is not speech and must not be published.</Notice>}
       {!t.complete && <Notice tone="warn" title={`${t.missing.length} phrase${t.missing.length === 1 ? " is" : "s are"} missing from the timeline`}>Phrases without audio are skipped here and block export: {t.missing.slice(0, 6).map((m) => `${m.id} (${STATE_LABEL[m.state].toLowerCase()})`).join(", ")}{t.missing.length > 6 ? "…" : ""}</Notice>}
       <Card title="Timeline" subtitle={`${formatMs(t.total_ms)} · ${t.entries.length} phrases · ${t.sample_rate} Hz`}
         action={<div className="flex items-center gap-3">

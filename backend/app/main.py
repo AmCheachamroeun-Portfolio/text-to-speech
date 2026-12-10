@@ -18,6 +18,7 @@ from . import __version__
 from .context import AppContext, build_context
 from .core.errors import AppError
 from .services.engine import Engine
+from .services.tts_engines.edge_client import EdgeClient
 
 log = logging.getLogger("vcs")
 
@@ -38,16 +39,19 @@ def _is_same_loopback_origin(origin: str, host_header: str) -> bool:
     return name in ("localhost", "127.0.0.1") and origin.lower() == f"http://{host}"
 
 
-def create_app(root: Path | None = None, engine: Engine | None = None) -> FastAPI:
+def create_app(root: Path | None = None, engine: Engine | None = None, edge_client: EdgeClient | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
-        app.state.ctx = build_context(root, engine)
+        app.state.ctx = build_context(root, engine, edge_client)
         yield
         ctx: AppContext = app.state.ctx
         ctx.shutdown()
 
+    # Newer FastAPI versions have built-in OpenTelemetry hooks. This app has no telemetry, so they are switched off
+    # (older versions ignore the argument).
     app = FastAPI(title="Voice Cloning Studio", version=__version__, lifespan=lifespan,
-                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None,
+                  telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False})
     origins = allowed_origins()
 
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
@@ -89,8 +93,8 @@ def create_app(root: Path | None = None, engine: Engine | None = None) -> FastAP
                                        "hint": "The details were written to the backend log.", "details": {}}},
                             status_code=500)
 
-    from .routers import narration, projects, system, training, voice
-    for r in (system.router, voice.router, projects.router, narration.router, training.router):
+    from .routers import engines, narration, projects, system, training, voice
+    for r in (system.router, engines.router, voice.router, projects.router, narration.router, training.router):
         app.include_router(r, prefix="/api")
 
     dist = Path(os.environ.get("VCS_FRONTEND_DIST") or Path(__file__).resolve().parents[2] / "frontend" / "dist")

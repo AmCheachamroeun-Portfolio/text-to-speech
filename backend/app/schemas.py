@@ -15,6 +15,9 @@ JobStatus = Literal["queued", "preparing", "loading_model", "generating", "proce
                     "completed", "failed", "cancelled", "interrupted"]
 JobKind = Literal["tts", "scenes", "narration", "model_download", "model_test"]
 Language = Literal["km", "en", "mixed", "other"]
+# Which speech engine made (or should make) the audio. A plain string, validated by the engine registry, so a new engine
+# does not change any stored format. Data written before engines were selectable has no value and means VoxCPM2.
+DEFAULT_ENGINE = "voxcpm2"
 
 
 class Base(BaseModel):
@@ -101,7 +104,10 @@ class GenerationParams(Base):
 class TtsRequest(Base):
     text: str = Field(min_length=1, max_length=200_000)
     title: str = Field("", max_length=120)
+    # NOTE: never add engine-specific fields to GenerationParams: it is hashed to decide whether stored audio is current.
     params: GenerationParams = Field(default_factory=GenerationParams)
+    engine: str = Field(DEFAULT_ENGINE, max_length=40)
+    engine_settings: dict[str, Any] = Field(default_factory=dict)   # settings of the selected engine only
 
 
 class SegmentRecord(Base):
@@ -135,6 +141,10 @@ class GenerationMeta(Base):
     params: GenerationParams
     profile_id: str | None = None
     profile_name: str | None = None
+    engine: str = DEFAULT_ENGINE
+    engine_settings: dict[str, Any] = Field(default_factory=dict)
+    voice_label: str | None = None
+    synthetic: bool = False                        # True when produced by a test engine
     model_id: str = "openbmb/VoxCPM2"
     runtime: dict[str, Any] = Field(default_factory=dict)
     audio_file: str | None = None                   # relative to generation folder
@@ -223,6 +233,10 @@ class Phrase(Base):
     input_hash: str | None = None                      # hash of everything that shaped the audio
     engine_name: str | None = None
     synthetic: bool = False                            # True when produced by a test engine
+    voice_id: str | None = None                        # identity of the voice that made the audio (never exported)
+    voice_label: str | None = None
+    voice_settings: dict[str, Any] = Field(default_factory=dict)
+    voice_changed: bool = False                        # computed: the audio's engine or voice differs from the current one
     generation_seconds: float | None = None
     generated_at: str | None = None
     speech_start_sample: int | None = None             # amplitude-threshold estimate, NOT forced alignment
@@ -246,6 +260,12 @@ class Scene(Base):
     error: str | None = None
     segments: list[SegmentRecord] = Field(default_factory=list)
     generation_seconds: float | None = None
+    engine_name: str | None = None          # what made the stored audio (None on old data means VoxCPM2)
+    synthetic: bool = False
+    voice_id: str | None = None
+    voice_label: str | None = None
+    voice_settings: dict[str, Any] = Field(default_factory=dict)
+    voice_changed: bool = False             # computed when the project is read
     pause_after_ms: int | None = None       # None → project default
     scene_key: str = ""                     # optional Tech Video Studio sceneId ("hook"); narration projects only
     phrases: list[Phrase] = Field(default_factory=list)   # narration projects only
@@ -271,7 +291,9 @@ class Project(Base):
     slug: str
     kind: Literal["scenes", "narration"] = "scenes"      # "scenes" = classic Batch Studio, "narration" = phrase level
     default_profile_id: str | None = None
-    params: GenerationParams = Field(default_factory=GenerationParams)
+    params: GenerationParams = Field(default_factory=GenerationParams)     # VoxCPM2 + shared options
+    engine: str = DEFAULT_ENGINE
+    engine_settings: dict[str, dict[str, Any]] = Field(default_factory=dict)  # per engine, kept when switching
     scene_pause_ms: int = 600
     fps: int = 30
     scenes: list[Scene] = Field(default_factory=list)
@@ -292,6 +314,8 @@ class ProjectCreate(Base):
     default_profile_id: str | None = None
     split: Literal["paragraphs", "lines", "headings", "none"] = "paragraphs"
     kind: Literal["scenes", "narration"] = "scenes"
+    engine: str = Field(DEFAULT_ENGINE, max_length=40)
+    engine_settings: dict[str, Any] = Field(default_factory=dict)   # settings of the chosen engine
     # narration projects only
     language: NarrationLanguage = "mixed"
     export_id: str = Field("", max_length=64)
@@ -306,6 +330,8 @@ class ProjectUpdate(Base):
     fps: int | None = Field(None, ge=1, le=120)
     params: GenerationParams | None = None
     narration: NarrationSettings | None = None
+    engine: str | None = Field(None, max_length=40)
+    engine_settings: dict[str, Any] | None = None      # settings for ``engine`` (or the project's current engine)
 
 
 class SceneInput(Base):
@@ -325,6 +351,7 @@ class ScenesGenerateRequest(Base):
     scene_ids: list[str] | None = None      # None → every scene that is not ready
     force: bool = False                     # regenerate even if ready
     merge: bool = True
+    allow_mixed: bool = False               # the user accepted that other scenes keep a different voice
 
 
 class PhraseInput(Base):
@@ -358,6 +385,7 @@ class StructureReplace(Base):
 class NarrationGenerateRequest(Base):
     phrase_ids: list[str] | None = None     # explicit selection always regenerates those phrases
     force: bool = False                     # regenerate everything, even phrases whose audio is current
+    allow_mixed: bool = False               # the user accepted that other phrases keep a different voice
 
 
 class NarrationExportRequest(Base):

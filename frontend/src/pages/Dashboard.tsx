@@ -1,7 +1,9 @@
 import { AudioLines, Cpu, FolderKanban, Mic, UserRound } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useDashboard } from "@/api/queries";
+import { useDashboard, useEngines } from "@/api/queries";
+import { EDGE, STATE_INFO } from "@/lib/engines";
 import { formatBytes, formatDuration, relativeTime } from "@/lib/format";
+import { useActiveEngine } from "@/store/engine";
 import { isActive, useJobs } from "@/store/jobs";
 import { Badge, Button, Card, EmptyState, ErrorNotice, Notice, PageHeader, Spinner, Stat } from "@/components/ui";
 
@@ -15,6 +17,8 @@ const QUICK = [
 export function DashboardPage() {
   const { data, error, isLoading } = useDashboard();
   const jobs = useJobs((s) => s.jobs.filter(isActive));
+  const online = useActiveEngine() === EDGE;
+  const edge = useEngines().data?.items?.find((e) => e.id === EDGE)?.availability;
   if (isLoading) return <Spinner />;
   if (error || !data) return <ErrorNotice error={error} />;
   const { model, hardware, storage_bytes: storage } = data;
@@ -23,8 +27,10 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHeader title="Dashboard" description="Everything runs on this computer. Voice recordings never leave it." />
-      {!ready && (
+      <PageHeader title="Dashboard" description={online
+        ? "Your projects and recordings stay on this computer. With Edge TTS, the text to be spoken is sent to Microsoft."
+        : "Everything runs on this computer. Voice recordings never leave it."} />
+      {!online && !ready && (
         <div className="mb-6">
           <Notice tone="warn" title={!model.installed ? "Set up the speech model to start generating" : "The AI runtime is not installed yet"}>
             {!model.installed ? <>Open <Link className="font-medium text-accent hover:underline" to="/models">Models</Link> to download VoxCPM2.</> : <>Run <code className="rounded bg-raised px-1">./start.sh --setup</code>, then restart the app.</>}
@@ -42,6 +48,14 @@ export function DashboardPage() {
       </div>
 
       <div className="mt-6 grid grid-cols-3 gap-4">
+        {online ? (
+          <Card title="Speech engine" className="col-span-1">
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5"><Badge tone="accent">Microsoft Edge TTS</Badge>{edge && <Badge tone={STATE_INFO[edge.state].tone}>{STATE_INFO[edge.state].label}</Badge>}</div>
+              <p className="text-[13px] text-muted">Online neural voices. No model to download. Choose the voice in <Link to="/studio" className="font-medium text-accent hover:underline">Text to Speech</Link>.</p>
+            </div>
+          </Card>
+        ) : (
         <Card title="Model" className="col-span-1">
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5">
@@ -56,11 +70,12 @@ export function DashboardPage() {
             )}
           </div>
         </Card>
+        )}
         <Card title="This computer" className="col-span-1">
           <div className="grid grid-cols-2 gap-4">
             <Stat label="Memory" value={formatBytes(hardware.memory.total_bytes)} />
             <Stat label="Disk free" value={formatBytes(data.disk.free_bytes)} />
-            <Stat label="Best device" value={hardware.acceleration.recommended_device.toUpperCase()} sub={hardware.acceleration.verified ? "verified" : "detected, not verified"} />
+            {!online && <Stat label="Best device" value={hardware.acceleration.recommended_device.toUpperCase()} sub={hardware.acceleration.verified ? "verified" : "detected, not verified"} />}
             <Stat label="FFmpeg" value={hardware.tools.ffmpeg ? "Found" : "Missing"} />
           </div>
         </Card>
@@ -72,7 +87,8 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {hardware.warnings.length > 0 && <div className="mt-4 space-y-2">{hardware.warnings.map((w) => <Notice key={w} tone="warn">{w}</Notice>)}</div>}
+      {/* Hardware warnings are all about running the VoxCPM2 model. */}
+      {!online && hardware.warnings.length > 0 && <div className="mt-4 space-y-2">{hardware.warnings.map((w) => <Notice key={w} tone="warn">{w}</Notice>)}</div>}
 
       <div className="mt-6 grid grid-cols-5 gap-4">
         <Card title="Recent generations" className="col-span-3" action={<Link to="/history" className="text-[13px] font-medium text-accent hover:underline">All history</Link>}>

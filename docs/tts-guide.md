@@ -1,5 +1,9 @@
 # Text to Speech guide
 
+First pick a **Speech engine** (see [speech-engines.md](speech-engines.md)). With **Microsoft Edge TTS** you choose a
+voice instead of a voice mode, and can set rate, pitch and volume; your text is sent to Microsoft. Steps 2, 3 and the
+model settings below apply to **VoxCPM2** only.
+
 1. **Write or paste text.** Khmer, English or mixed. The box shows your text exactly as written. Under it you see the
    number of segments and an *estimated* length.
 2. **Pick a voice mode** (right side):

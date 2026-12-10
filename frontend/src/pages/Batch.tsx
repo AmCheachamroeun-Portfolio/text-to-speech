@@ -3,16 +3,20 @@ import { ArrowDown, ArrowUp, FolderKanban, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, errorMessage, url } from "@/api/client";
-import { keys, useProfiles } from "@/api/queries";
+import { keys, useEdgeVoices, useProfiles } from "@/api/queries";
 import type { JobSummary, Project, ProjectListItem, SubtitleCue, Timeline } from "@/api/types";
 import { AccuracyBadge, CueTable } from "@/components/GenerationResult";
-import { ModelGate } from "@/components/ModelGate";
+import { EngineGate } from "@/components/EngineGate";
+import { EngineSelector } from "@/components/EngineSelector";
 import { ExportForTvsButton } from "@/components/ConvertToNarration";
-import { ProjectVoice } from "@/components/ProjectVoice";
+import { ProjectVoice, type VoicePatch } from "@/components/ProjectVoice";
+import { DifferentVoiceNotice, OnlineNote, projectVoiceLine } from "@/components/VoiceNotes";
 import { Waveform } from "@/components/Waveform";
 import { NarrationWorkspace } from "./NarrationWorkspace";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorNotice, Field, Notice, PageHeader, Select, Spinner, Tabs, TextArea, TextInput } from "@/components/ui";
+import { defaultEdgeVoice, EDGE, edgeVoiceLabel, languageOf, VOXCPM } from "@/lib/engines";
 import { formatDuration, hasKhmer, relativeTime } from "@/lib/format";
+import { useActiveEngine, useEnginePrefs } from "@/store/engine";
 import { useJobs } from "@/store/jobs";
 import { useUi } from "@/store/ui";
 
@@ -57,10 +61,21 @@ function ProjectList() {
     return () => clearTimeout(t);
   }, [script, split, kind]);
 
+  const engine = useActiveEngine();
+  const setEngine = useEnginePrefs((s) => s.setEngine);
+  const edge = useEnginePrefs((s) => s.edge);
+  const [voice, setVoice] = useState("");
+  const narrationLanguage = kind === "narration" ? language : undefined;
+  const fits = (id: string) => !narrationLanguage || (narrationLanguage === "en" ? languageOf(id) === "en" : ["km", "en"].includes(languageOf(id)));
+  const chosenVoice = voice && fits(voice) ? voice : fits(edge.voice) ? edge.voice : defaultEdgeVoice(narrationLanguage);
+
   const create = useMutation({
-    mutationFn: () => api.post<Project>("/projects", kind === "narration"
-      ? { name: name.trim(), script, kind, language, group_by: split === "headings" ? "headings" : split === "none" ? "single" : "paragraphs" }
-      : { name: name.trim(), script, split }),
+    mutationFn: () => {
+      const speech = engine === EDGE ? { engine, engine_settings: { ...edge, voice: chosenVoice } } : { engine };
+      return api.post<Project>("/projects", kind === "narration"
+        ? { name: name.trim(), script, kind, language, group_by: split === "headings" ? "headings" : split === "none" ? "single" : "paragraphs", ...speech }
+        : { name: name.trim(), script, split, ...speech });
+    },
     onSuccess: (p) => { void qc.invalidateQueries({ queryKey: keys.projects }); navigate(`/batch/${p.id}`); },
     onError: (e) => { const m = errorMessage(e); toast({ kind: "error", title: m.message, body: m.hint ?? undefined }); },
   });
@@ -72,6 +87,8 @@ function ProjectList() {
         <Card title="New project" className="mb-6">
           <div className="grid grid-cols-5 gap-6">
             <div className="col-span-3 space-y-4">
+              <EngineSelector value={engine} onChange={setEngine} />
+              {engine === EDGE && <NewProjectVoice value={chosenVoice} onChange={setVoice} fits={fits} />}
               <Field label="Project type" htmlFor="b-kind" hint={kind === "narration" ? "Phrase-by-phrase narration with exact timing, ready for Tech Video Studio." : "Whole scenes, merged into one narration with a Remotion package."}>
                 <Select id="b-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="narration">Narration for video (phrases + Tech Video Studio export)</option><option value="scenes">Scene project (classic)</option></Select>
               </Field>
@@ -152,7 +169,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     onError: fail,
   });
   const merge = useMutation({ mutationFn: () => api.post<Project>(`/projects/${projectId}/merge`), onSuccess: (p) => { qc.setQueryData(["project", projectId], p); void qc.invalidateQueries({ queryKey: ["timeline", projectId] }); toast({ kind: "success", title: "Narration merged" }); }, onError: fail });
-  const update = useMutation({ mutationFn: (patch: Partial<Pick<Project, "name" | "fps" | "scene_pause_ms" | "default_profile_id" | "params">>) => api.patch<Project>(`/projects/${projectId}`, patch), onSuccess: (p) => { qc.setQueryData(["project", projectId], p); void qc.invalidateQueries({ queryKey: ["timeline", projectId] }); }, onError: fail });
+  const update = useMutation({ mutationFn: (patch: VoicePatch & { name?: string; fps?: number }) => api.patch<Project>(`/projects/${projectId}`, patch), onSuccess: (p) => { qc.setQueryData(["project", projectId], p); void qc.invalidateQueries({ queryKey: ["timeline", projectId] }); }, onError: fail });
   const del = useMutation({ mutationFn: () => api.del(`/projects/${projectId}`), onSuccess: () => { void qc.invalidateQueries({ queryKey: keys.projects }); navigate("/batch"); }, onError: fail });
 
   if (q.isLoading || !drafts) return <Spinner />;
@@ -167,7 +184,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     <>
       <PageHeader title={project.name} description={<><Link to="/batch" className="text-accent hover:underline">All projects</Link> · {ready}/{project.scenes.length} scenes ready{project.narration_duration_s ? ` · narration ${formatDuration(project.narration_duration_s)}` : ""}</>}
         actions={<><ExportForTvsButton project={project} variant="secondary" /><Button variant="danger" onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /> Delete</Button></>} />
-      <div className="mb-5"><ModelGate /></div>
+      <EngineGate engine={project.engine ?? VOXCPM} className="mb-5 empty:hidden" />
+      <p className="mb-3 text-[13px] text-muted">Voice: <strong className="text-ink">{projectVoiceLine(project)}</strong><OnlineNote project={project} />{" "}
+        <button type="button" className="font-medium text-accent hover:underline" onClick={() => setTab("voice")}>Change</button></p>
+      <div className="mb-4 empty:hidden"><DifferentVoiceNotice count={project.scenes.filter((s) => s.voice_changed).length} unit="scene" /></div>
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <Tabs value={tab} onChange={setTab} items={[{ id: "scenes", label: "Scenes" }, { id: "voice", label: "Voice" }, { id: "timeline", label: "Timeline" }, { id: "subtitles", label: "Subtitles" }, { id: "export", label: "Export" }]} />
@@ -193,6 +213,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
                     <span className="w-6 text-sm tabular-nums text-muted">{i + 1}</span>
                     <TextInput aria-label={`Scene ${i + 1} title`} value={d.title} onChange={(e) => setDraft(i, { title: e.target.value })} placeholder="Scene title" className="!h-9" />
                     {sc && <SceneBadge status={d.id && dirty && sc.text !== d.text ? "stale" : sc.status} />}
+                    {sc?.voice_changed && <Badge tone="warn" title="This recording was made with another voice than the project uses now">Voice: {sc.voice_label ?? "earlier"}</Badge>}
                     <button aria-label="Move up" className="rounded p-1.5 text-muted hover:bg-raised disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="h-4 w-4" /></button>
                     <button aria-label="Move down" className="rounded p-1.5 text-muted hover:bg-raised disabled:opacity-30" disabled={i === drafts.length - 1} onClick={() => move(i, 1)}><ArrowDown className="h-4 w-4" /></button>
                     <button aria-label="Delete scene" className="rounded p-1.5 text-muted hover:bg-raised hover:text-bad" onClick={() => setDrafts(drafts.filter((_, k) => k !== i))}><Trash2 className="h-4 w-4" /></button>
@@ -220,7 +241,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      {tab === "voice" && <ProjectVoice project={project} profiles={profiles.data?.items ?? []} saving={update.isPending} onSave={(patch) => update.mutate(patch)} />}
+      {tab === "voice" && <ProjectVoice project={project} profiles={profiles.data?.items ?? []} saving={update.isPending} locked={jobRunning || project.running} onSave={(patch) => update.mutate(patch)} />}
       {tab === "timeline" && <TimelineView project={project} onMerge={() => merge.mutate()} merging={merge.isPending} onFps={(fps) => update.mutate({ fps })} />}
       {tab === "subtitles" && <SubtitlesView project={project} onChanged={() => void refresh()} />}
       {tab === "export" && <ExportView project={project} />}
@@ -228,6 +249,19 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       <ConfirmDialog open={confirmDelete} title="Delete this project?" confirmLabel="Delete project" busy={del.isPending} onCancel={() => setConfirmDelete(false)} onConfirm={() => del.mutate()}
         body={<>“{project.name}”, its scenes and all generated scene audio will be permanently deleted. Exports you already made are not affected.</>} />
     </>
+  );
+}
+
+function NewProjectVoice({ value, onChange, fits }: { value: string; onChange: (v: string) => void; fits: (id: string) => boolean }) {
+  const voices = useEdgeVoices();
+  const options = (voices.data?.voices ?? []).filter((v) => fits(v.id));
+  return (
+    <Field label="Neural voice" htmlFor="b-voice" hint="Preview, filters, rate and pitch are in the project's Voice tab. The script is sent to Microsoft when you generate.">
+      <Select id="b-voice" value={value} onChange={(e) => onChange(e.target.value)}>
+        {!options.some((v) => v.id === value) && <option value={value}>{edgeVoiceLabel(value)}</option>}
+        {options.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.gender} · {v.locale}</option>)}
+      </Select>
+    </Field>
   );
 }
 
@@ -344,7 +378,7 @@ function ExportView({ project }: { project: Project }) {
         <ul className="list-disc space-y-1.5 pl-4 text-[13px] text-muted">
           <li>Scene and subtitle times are measured from the real audio, not guessed.</li>
           <li>Frames are rounded from exact positions, so a long video does not slowly drift.</li>
-          <li>Word-level timing is not available from the model, so it isn't provided.</li>
+          <li>Word-level timing is not measured by this app, so it isn't provided.</li>
           <li>The package notes that the audio is AI-generated.</li>
         </ul>
       </Card>

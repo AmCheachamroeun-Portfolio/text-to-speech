@@ -9,3 +9,5 @@ psutil>=5.9
 filelock>=3.13
 huggingface_hub>=0.24
 jsonschema>=4.18,<5
+# Microsoft Edge online TTS (needs internet, no model, no PyTorch). Small: aiohttp and friends.
+edge-tts>=7.2,<8

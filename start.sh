@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
 # Voice Cloning Studio: one command for first-time setup and daily use.
 #
-#   ./start.sh            start the app (sets things up first if needed)
+#   ./start.sh            start the app (sets things up first if needed); uses whatever is installed
+#   ./start.sh --lite     Microsoft Edge TTS only: never installs or loads PyTorch / VoxCPM2
+#   ./start.sh --full     both engines: offers to install PyTorch + VoxCPM2 and to download the model
 #   ./start.sh --setup    install/refresh dependencies only
 #   ./start.sh --dev      development mode (Vite on :5173 + auto-reloading backend)
 #   ./start.sh --check    report dependencies, hardware and model readiness; starts nothing
 #   ./start.sh --help
 #
-# The app is ONE server process (FastAPI). It serves the web interface and runs the VoxCPM2 model in-process,
-# so there is no separate AI server to start. This script reuses scripts/*.sh and adds checks, readiness waits,
+# The app is ONE server process (FastAPI). It serves the web interface and, when VoxCPM2 is installed, runs that
+# model in-process, so there is no separate AI server to start. This script reuses scripts/*.sh and adds checks, readiness waits,
 # a browser launch and a clean Ctrl+C shutdown. Compatible with the bash 3.2 that ships with macOS.
 
 source "$(dirname "${BASH_SOURCE[0]}")/scripts/_common.sh"
 
-MODE="run"; ASSUME_YES=0; OPEN_BROWSER=1
+MODE="run"; ASSUME_YES=0; OPEN_BROWSER=1; ENGINES=""
 for arg in "$@"; do
   case "$arg" in
+    --lite)  [ "$ENGINES" = full ] && die "Choose either --lite or --full, not both."; ENGINES="lite" ;;
+    --full)  [ "$ENGINES" = lite ] && die "Choose either --lite or --full, not both."; ENGINES="full" ;;
     --setup) MODE="setup" ;;
     --dev)   MODE="dev" ;;
     --check) MODE="check" ;;
@@ -31,14 +35,19 @@ usage() {
 Voice Cloning Studio
 
   ./start.sh             Start the app. First run installs dependencies; later runs just start.
+                         Uses whatever is installed. Never installs PyTorch by itself.
+  ./start.sh --lite      Lightweight: Microsoft Edge TTS only (needs internet). Never installs, imports or
+                         downloads PyTorch, VoxCPM2 or model files. Existing installs and models stay untouched.
+  ./start.sh --full      Both engines. Asks before installing PyTorch + VoxCPM2 and before downloading the model.
   ./start.sh --setup     Install or refresh dependencies only (does not start the app).
   ./start.sh --dev       Development mode: Vite dev server (:5173) + backend with auto-reload.
   ./start.sh --check     Check tools, dependencies, hardware and model readiness. Starts nothing.
   ./start.sh --help      This text.
 
+--lite / --full also work with --setup, --dev and --check.
 Extra flags:  --yes  answer "yes" to install prompts (large downloads!)   --no-open  do not open the browser
 
-Settings (optional, in .env):  VCS_PORT=8000  VCS_STORAGE=/path  HF_ENDPOINT=...
+Settings (optional, in .env):  VCS_MODE=lite (always Lite on this computer)  VCS_PORT=8000  VCS_STORAGE=/path  HF_ENDPOINT=...
 Stop the app with Ctrl+C. Logs: storage/logs/
 EOF
 }
@@ -46,6 +55,10 @@ EOF
 
 cd "$ROOT"
 load_env                                   # sets PORT from .env / VCS_PORT
+# A flag wins over VCS_MODE from the environment or .env. The server reads VCS_MODE too.
+[ -n "$ENGINES" ] || ENGINES="${VCS_MODE:-auto}"
+case "$ENGINES" in lite|full) ;; *) ENGINES="auto" ;; esac
+export VCS_MODE="$ENGINES"
 VITE_PORT=5173                             # fixed in frontend/vite.config.ts
 STORAGE="${VCS_STORAGE:-$ROOT/storage}"
 LOGDIR="$STORAGE/logs"
@@ -102,7 +115,7 @@ backend_deps_ok() {
   venv_py_ok || return 1
   "$PY" - <<'PYEOF' >/dev/null 2>&1 || return 1
 import importlib.util as u, sys
-need = ["fastapi", "uvicorn", "pydantic", "numpy", "soundfile", "psutil", "filelock", "huggingface_hub"]
+need = ["fastapi", "uvicorn", "pydantic", "numpy", "soundfile", "psutil", "filelock", "huggingface_hub", "jsonschema", "edge_tts"]
 if not all(u.find_spec(m) for m in need) or not (u.find_spec("multipart") or u.find_spec("python_multipart")):
     sys.exit(1)
 PYEOF
@@ -153,7 +166,9 @@ ensure_system_tools() {
 
 # ------------------------------------------------------------------ setup (reuses scripts/setup.sh and install-ai-runtime.sh)
 ensure_dependencies() {
-  if backend_deps_ok && frontend_deps_ok; then
+  local tools_missing=0        # a Lite setup skips the test tools; a later non-Lite --setup adds them
+  if [ "$MODE" = setup ] && [ "$ENGINES" != lite ] && [ ! -x "$VENV/bin/ruff" ]; then tools_missing=1; fi
+  if [ "$tools_missing" = 0 ] && backend_deps_ok && frontend_deps_ok; then
     ok "Python environment and packages are installed"
   else
     say "Installing project dependencies (first run, or requirements changed)"
@@ -165,13 +180,16 @@ ensure_dependencies() {
 }
 
 ensure_ai_runtime() {
+  if [ "$ENGINES" = lite ]; then ok "Lite mode: Microsoft Edge TTS only. PyTorch and VoxCPM2 are not installed or loaded."; return 0; fi
   if ai_runtime_ok; then ok "AI runtime (PyTorch + voxcpm) is installed"; return 0; fi
-  note "The AI runtime (PyTorch + VoxCPM) is not installed, so speech cannot be generated yet."
+  note "The AI runtime (PyTorch + VoxCPM) is not installed, so VoxCPM2 is unavailable. Microsoft Edge TTS works without it."
+  # Only an explicit --full or --setup may offer the large install; a normal start never does.
+  if [ "$ENGINES" != full ] && [ "$MODE" != setup ]; then echo "    To add VoxCPM2 (several GB):  ./start.sh --full"; return 0; fi
   if ask "Install it now? (a large download, several GB, takes a while)"; then
     "$ROOT/scripts/install-ai-runtime.sh" || { note "AI runtime install failed; continuing without it."; return 0; }
     ok "AI runtime installed"
   else
-    echo "    Skipped. The app will still open; run ./start.sh --setup to install it later."
+    echo "    Skipped. The app will still open; run ./start.sh --full to install it later."
   fi
 }
 
@@ -199,6 +217,7 @@ do_check() {
     if is_our_app "$PORT"; then ok "port $PORT: Voice Cloning Studio is already running at $APP_URL"
     else note "port $PORT is used by $(port_owner "$PORT"); set VCS_PORT=<other> in .env"; fi
   else ok "port $PORT is free"; fi
+  ok "Mode: $ENGINES"
   if backend_deps_ok; then echo; "$PY" "$ROOT/scripts/status.py"; fi
   echo
   if [ "$fail" = 0 ]; then say "The app can start. Run ./start.sh"; else say "Not ready: run ./start.sh --setup"; return 1; fi
@@ -214,6 +233,8 @@ do_setup() {
 
 print_model_status() {   # asks the running server (single source of truth) and offers the download
   local json state
+  if [ "$ENGINES" = lite ]; then ok "Speech engine: Microsoft Edge TTS (online; the text you generate is sent to Microsoft)"; return 0; fi
+  if ! ai_runtime_ok; then ok "Speech engine: Microsoft Edge TTS (online). VoxCPM2 is not installed."; return 0; fi
   json="$(curl -fsS -m 5 "http://127.0.0.1:$PORT/api/models" 2>/dev/null)" || { note "Could not read model status."; return 0; }
   state="$(printf '%s' "$json" | "$PY" -c '
 import json, sys
@@ -279,6 +300,7 @@ do_run() {
   if port_in_use "$PORT"; then
     if is_our_app "$PORT" && [ "$dev" = 0 ]; then
       ok "Voice Cloning Studio is already running: $APP_URL"
+      [ "$ENGINES" = auto ] || note "It keeps the mode it was started with. To switch to --$ENGINES, stop it (Ctrl+C) and run this again."
       open_browser "$APP_URL"; exit 0
     fi
     bad "Port $PORT is already in use by $(port_owner "$PORT")."

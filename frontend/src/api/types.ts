@@ -6,7 +6,25 @@ export type Language = "km" | "en" | "mixed" | "other";
 export type JobStatus =
   | "queued" | "preparing" | "loading_model" | "generating" | "processing_audio"
   | "completed" | "failed" | "cancelled" | "interrupted";
-export type JobKind = "tts" | "scenes" | "model_download" | "model_test";
+export type JobKind = "tts" | "scenes" | "narration" | "model_download" | "model_test";
+
+export type EngineId = "voxcpm2" | "edge-tts";
+export type AvailabilityState = "available" | "disabled" | "deps_missing" | "model_missing" | "init_failed" | "offline" | "service_unavailable";
+export interface EngineAvailability {
+  state: AvailabilityState; message: string; hint: string | null;
+  connection: "ok" | "offline" | "service_unavailable" | "unknown" | null; checked_at: string | null;
+}
+export interface EngineInfo {
+  id: EngineId; label: string; summary: string; traits: string[]; availability: EngineAvailability;
+  capabilities: { voice_cloning: boolean; builtin_voices: boolean; rate_pitch_volume: boolean; needs_internet: boolean; needs_model: boolean; voice_preview: boolean };
+}
+export interface EnginesInfo { mode: "lite" | "full" | "auto"; items: EngineInfo[] }
+export interface EdgeSettings { voice: string; rate: number; pitch: number; volume: number }
+export interface EdgeVoice { id: string; name: string; gender: string; locale: string }
+export interface EdgeVoiceList {
+  voices: EdgeVoice[]; source: "online" | "cache" | "builtin"; fetched_at: string | null;
+  error: { code: string; message: string; hint: string | null } | null;
+}
 
 export interface ApiErrorBody { code: string; message: string; hint?: string | null; details?: Record<string, unknown> }
 
@@ -48,6 +66,7 @@ export interface GenerationMeta {
   segments: SegmentRecord[]; subtitles: SubtitleCue[]; subtitle_accuracy: TimingAccuracy | null;
   error: string | null; job_id: string | null; created_at: string; updated_at: string;
   audio_available: boolean; mp3_file: string | null;
+  engine?: EngineId; voice_label?: string | null; synthetic?: boolean;
 }
 
 export interface JobSummary {
@@ -81,6 +100,7 @@ export interface Phrase {
   trim_start_ms: number; trim_end_ms: number; audio_file: string | null; sample_rate: number | null; frames: number | null;
   engine_name: string | null; synthetic: boolean; generated_at: string | null; generation_seconds: number | null;
   peak_dbfs: number | null; error: string | null; state: PhraseState;
+  voice_id?: string | null; voice_label?: string | null; voice_changed?: boolean;
 }
 export interface Scene {
   id: string; order: number; text: string; title: string; profile_id: string | null;
@@ -88,6 +108,7 @@ export interface Scene {
   status: "empty" | "stale" | "ready" | "failed"; error: string | null;
   pause_after_ms: number | null; segments: SegmentRecord[];
   scene_key: string; phrases: Phrase[];
+  voice_label?: string | null; voice_changed?: boolean; synthetic?: boolean;
 }
 export type NarrationLanguage = "km" | "en" | "mixed";
 export interface NarrationSettings {
@@ -96,6 +117,8 @@ export interface NarrationSettings {
   include_segment_files: boolean;
 }
 export interface Project {
+  /** Absent on data from before engines were selectable, which means VoxCPM2. */
+  engine?: EngineId; engine_settings?: Partial<Record<EngineId, Record<string, unknown>>>;
   id: string; name: string; kind: "scenes" | "narration"; default_profile_id: string | null; params: GenerationParams;
   scene_pause_ms: number; fps: number; scenes: Scene[];
   narration_file: string | null; narration_duration_s: number | null;
@@ -120,6 +143,7 @@ export interface HistoryItem {
   id: string; type: "tts" | "sample" | "scenes"; title: string; status: string; language: Language | null;
   profile_name: string | null; mode: string | null; duration_s: number | null; created_at: string; updated_at: string;
   preview: string; has_audio: boolean; has_mp3: boolean; error: string | null; realtime_factor: number | null;
+  engine?: EngineId | null; voice_label?: string | null;
 }
 export interface ExportItem { name: string; kind: "folder" | "zip" | string; files: number; size_bytes: number; modified: string }
 

@@ -586,7 +586,7 @@ def validate_zip(path: Path) -> Report:
             rep.err("too-many-entries", path.name, f"{len(infos)} entries (limit {MAX_ZIP_ENTRIES}).")
         total = 0
         names: set[str] = set()
-        roots: set[str] = set()
+        folders: set[str] = set()
         for zi in infos:
             n = zi.filename
             if zi.is_dir():
@@ -608,13 +608,13 @@ def validate_zip(path: Path) -> Report:
             if zi.file_size >= 0xFFFFFFFF:
                 rep.err("zip64-unsupported", n, "ZIP64 is not supported.")
             total += zi.file_size
-            roots.add(n.split("/")[0] if "/" in n else "")
+            if "/" in n:
+                folders.add(n.rsplit("/", 1)[0])
         if total > MAX_ZIP_BYTES:
             rep.err("archive-too-large", path.name, "More than 2 GiB uncompressed.")
-        if "" in roots and len(roots) > 1:
-            rep.err("mixed-roots", path.name, "Files must be all at the archive root or all inside one top folder.")
-        elif len(roots) > 1 and "" not in roots:
-            rep.err("mixed-roots", path.name, "Files must all be inside one top folder (or all at the root).")
+        if folders - {"segments"}:
+            # Tech Video Studio validates a ZIP with one wrapping folder but then fails to write its files.
+            rep.err("wrapping-folder", path.name, "Package files must be at the top of the archive (only segments/ may be a folder).")
         bad = zf.testzip()
         if bad:
             rep.err("crc-mismatch", bad, "CRC check failed.")

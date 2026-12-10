@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ExternalLink, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api, errorMessage } from "@/api/client";
-import { keys, useHardware, useModels } from "@/api/queries";
+import { keys, useEngines, useHardware, useModels } from "@/api/queries";
 import type { HealthCheck, JobSummary } from "@/api/types";
 import { Badge, Button, Card, ConfirmDialog, ErrorNotice, Notice, PageHeader, Progress, Spinner, Stat } from "@/components/ui";
 import { formatBytes, relativeTime } from "@/lib/format";
@@ -15,6 +15,7 @@ export function ModelsPage() {
   const qc = useQueryClient();
   const toast = useUi((s) => s.toast);
   const jobs = useJobs((s) => s.jobs);
+  const lite = useEngines().data?.mode === "lite";
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fail = (e: unknown) => { const m = errorMessage(e); toast({ kind: "error", title: m.message, body: m.hint ?? undefined }); };
   const refresh = () => { void qc.invalidateQueries({ queryKey: keys.models }); void qc.invalidateQueries({ queryKey: keys.hardware }); };
@@ -41,6 +42,7 @@ export function ModelsPage() {
   return (
     <>
       <PageHeader title="Models" description="Download VoxCPM2, check that it runs on this computer, and see exactly what hardware is used." />
+      {lite && <div className="mb-5"><Notice tone="info" title="Lite mode">VoxCPM2 is turned off, so nothing is downloaded or loaded here. Model files already on this computer are untouched. Start with <code className="rounded bg-surface px-1">./start.sh --full</code> to use them.</Notice></div>}
       <div className="grid grid-cols-5 gap-6">
         <div className="col-span-3 space-y-4">
           <Card title={m.available.name} subtitle={`${m.available.parameters} parameters · ${m.available.license} license · outputs ${m.available.sample_rate_out / 1000} kHz audio`}
@@ -58,10 +60,10 @@ export function ModelsPage() {
                   <Button onClick={() => void api.post(`/jobs/${dlJob.id}/cancel`).then(refresh)}>Cancel download</Button></div>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  {!m.installed.installed || (lastDl && lastDl.status !== "completed") ? <Button variant="primary" busy={download.isPending} onClick={() => download.mutate()}>{lastDl && lastDl.status !== "completed" ? "Resume download" : "Download model"}</Button> : null}
-                  {m.installed.installed && !m.runtime.loaded && <Button busy={load.isPending || loading} onClick={() => load.mutate()}>Load into memory</Button>}
+                  {!lite && (!m.installed.installed || (lastDl && lastDl.status !== "completed")) ? <Button variant="primary" busy={download.isPending} onClick={() => download.mutate()}>{lastDl && lastDl.status !== "completed" ? "Resume download" : "Download model"}</Button> : null}
+                  {!lite && m.installed.installed && !m.runtime.loaded && <Button busy={load.isPending || loading} onClick={() => load.mutate()}>Load into memory</Button>}
                   {m.runtime.loaded && <Button busy={unload.isPending} onClick={() => unload.mutate()}>Unload</Button>}
-                  {m.installed.installed && <Button variant="primary" busy={test.isPending || !!testJob} onClick={() => test.mutate()}>{m.verification ? "Test again" : "Run a test generation"}</Button>}
+                  {!lite && m.installed.installed && <Button variant="primary" busy={test.isPending || !!testJob} onClick={() => test.mutate()}>{m.verification ? "Test again" : "Run a test generation"}</Button>}
                   {m.installed.installed && <Button variant="danger" onClick={() => setConfirmDelete(true)}>Delete files</Button>}
                 </div>
               )}

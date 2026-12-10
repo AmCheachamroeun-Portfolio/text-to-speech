@@ -6,8 +6,8 @@
 │ (Vite build, served   │ ◀───────────────── │  routers → services          │
 │ by the backend)       │   job progress      │                              │
 └───────────────────────┘                     │  ┌────────────┐ ┌─────────┐ │
-                                              │  │ Job system │ │ Engine  │─┼─▶ VoxCPM2 (PyTorch)
-                                              │  └────────────┘ └─────────┘ │
+                                              │  │ Job system │ │ Engines │─┼─▶ VoxCPM2 (PyTorch, local)
+                                              │  └────────────┘ └─────────┘─┼─▶ Microsoft Edge TTS (online)
                                               └──────────────┬───────────────┘
                                                              ▼
                                               JSON files + audio on the local disk
@@ -17,12 +17,22 @@
   Query (server data), WaveSurfer.js (waveforms; peaks are computed by the server so large files stay fast). Fonts
   (Inter, Kantumruy Pro for Khmer) are bundled; no web requests are made for fonts or analytics.
 * **Backend** (`backend/app/`): FastAPI + Pydantic. `routers/` hold HTTP only; `services/` hold the logic:
-  `text` (normalising, grapheme-safe segmentation), `engine` (the only code that touches VoxCPM2), `jobs`, `audio`
+  `text` (normalising, grapheme-safe segmentation), `engine` (the only code that touches VoxCPM2), `tts_engines` (the two
+  speech engines), `jobs`, `audio`
   (FFmpeg/FFprobe/SoundFile), `profiles`, `projects`, `timing`, `subtitles`, `exports`, `datasets`, `training`,
   `model_manager`, `hardware`, `pronunciation`.
 * **Storage**: JSON files with atomic writes (write to a temporary file, then rename) and file locks. No database.
-* **Engine boundary**: `services/engine.py` defines an `Engine` protocol. The real implementation wraps `voxcpm`; tests
-  swap in a labelled fake. The app itself never imports the fake.
+* **Engine boundary**: `services/engine.py` defines the `Engine` protocol around `voxcpm`; tests swap in a labelled fake.
+  The app itself never imports the fake.
+
+## Speech engines
+
+`services/tts_engines/base.py` defines `SpeechEngine`: id and capabilities, availability, settings parsing, voice
+selection, a `Speaker` that returns audio clips (with the original compressed bytes when the service sends them), and the
+"signature" that decides when audio is outdated. `voxcpm.py` wraps the existing model code; `edge.py` uses
+`edge_client.py`, the only module that imports `edge_tts`. Everything after "here is a clip of audio" is shared: trimming,
+timeline, captions, history, editor and export. Heavy libraries are imported only when VoxCPM2 is actually used, so a
+Lite install runs without them.
 
 ## Jobs
 
@@ -50,5 +60,7 @@ label because the model does not provide word timings.
 * IDs match `^[a-z0-9][a-z0-9_-]{5,63}$`; every file path is resolved inside its data folder (`safe_join`).
 * Uploads: extension allow-list, 200 MB cap, and FFprobe must confirm real audio (a renamed `.exe` is rejected).
 * Destructive actions require an explicit `confirm=true`; exports never overwrite.
-* Telemetry environment variables are switched off for all dependencies.
+* Telemetry environment variables are switched off for all dependencies, and FastAPI's built-in OpenTelemetry hooks are
+  disabled (newer FastAPI versions install `opentelemetry-api`; no exporter is installed).
+* The only outbound requests are model downloads (when you press the button) and Edge TTS (when you choose that engine).
 * No authentication, because only this computer can reach the server. Do not expose the port to a network.

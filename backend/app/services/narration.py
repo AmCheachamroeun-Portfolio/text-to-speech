@@ -1,7 +1,8 @@
 """Narration production: phrase-level scripts → generated clips → one exact timeline → Tech Video Studio package.
 
 A narration project is an ordinary Batch Studio project (``kind == "narration"``) whose scenes hold *phrases*. Each phrase
-is generated on its own with the same VoxCPM2 pipeline and job system as everything else, cached by a hash of every input
+is generated on its own with the project's speech engine, through the same pipeline and job system as everything else,
+cached by a hash of every input
 that shapes its audio, and assembled on demand from the stored clips. See ``narration_timeline.py`` for the timing model.
 """
 
@@ -56,9 +57,11 @@ from .narration_timeline import (
 )
 from .projects import ProjectService
 from .pronunciation import AppliedTerm, PronunciationStore, apply_pronunciation_detailed, uncovered_terms
+from .tts_engines.edge_client import NETWORK_CODES, STOP_BATCH_CODES
 
 PHRASE_DIR = "phrases"
 PREVIEW_DIR = "preview"
+MAX_NETWORK_FAILURES = 2      # consecutive phrases lost to the network before the rest of a batch is left for later
 
 
 @dataclass
@@ -102,12 +105,6 @@ class NarrationService:
                                    hint="Create a narration project to use phrase-level production.")
         return p
 
-    def engine_name(self) -> str:
-        return str(getattr(self.generation.engine, "name", "unknown"))
-
-    def is_synthetic_engine(self) -> bool:
-        return self.engine_name() != "voxcpm2"
-
     # ------------------------------------------------------------------ creation
     def create(self, data: ProjectCreate) -> Project:
         now = utcnow_iso()
@@ -128,6 +125,7 @@ class NarrationService:
                        narration=NarrationSettings(language=data.language, export_id=export_id),
                        created_at=now, updated_at=now)
         self._load_script(proj, parse_script(data.script, group_by=data.group_by, max_chars=data.max_phrase_chars))
+        self.projects.choose_engine(proj, data.engine, data.engine_settings)
         (self.dir(pid) / PHRASE_DIR).mkdir(parents=True)
         return self.projects.save(proj)
 
@@ -161,8 +159,10 @@ class NarrationService:
         language = "mixed" if has_khmer and has_latin else "km" if has_khmer else "en"
         proj = Project(id=pid, name=title, slug=sanitize_stem(title, default="project").replace(" ", "-").lower(),
                        kind="narration", default_profile_id=src.default_profile_id, params=src.params.model_copy(deep=True),
-                       scene_pause_ms=src.scene_pause_ms, fps=src.fps,
+                       scene_pause_ms=src.scene_pause_ms, fps=src.fps, engine=src.engine,
+                       engine_settings={k: dict(v) for k, v in src.engine_settings.items()},
                        narration=NarrationSettings(language=language, export_id=eid), created_at=now, updated_at=now)
+        voxcpm = self.generation.engines.get("voxcpm2")
         out_dir = self.dir(pid)
         (out_dir / PHRASE_DIR).mkdir(parents=True)
         summary: dict[str, Any] = {"source_project_id": src.id, "source_name": src.name, "scenes": len(usable),
@@ -188,8 +188,9 @@ class NarrationService:
                         ph.speech_start_sample, ph.speech_end_sample = (bounds if bounds else (None, None))
                         ph.peak_dbfs = peak_dbfs(data)
                         ph.generated_at = src.updated_at
-                        ph.engine_name = self.engine_name()
-                        ph.synthetic = self.is_synthetic_engine()
+                        ph.engine_name = ss.engine_name or voxcpm.audio_name()
+                        ph.synthetic = ss.synthetic if ss.engine_name else voxcpm.is_synthetic()
+                        ph.voice_id, ph.voice_label, ph.voice_settings = ss.voice_id, ss.voice_label, dict(ss.voice_settings)
                         ph.input_hash = self.phrase_hash(proj, sc, ph) if ss.status == "ready" else "imported-outdated"
                         summary["ready" if ss.status == "ready" else "outdated"] += 1
                         continue
@@ -298,6 +299,7 @@ class NarrationService:
     def _delete_files(self, p: Project, phrase_ids: list[str]) -> None:
         for pid in phrase_ids:
             (self.dir(p.id) / PHRASE_DIR / f"{pid}.wav").unlink(missing_ok=True)
+            self.projects.store_originals(self.dir(p.id) / PHRASE_DIR, pid, [])
 
     # ------------------------------------------------------------------ text → what the engine receives
     def effective_params(self, p: Project, scene: Scene, ph: Phrase) -> GenerationParams:
@@ -329,26 +331,14 @@ class NarrationService:
         relabelled = [AppliedTerm(a.term, a.spoken, "phrase" if a.term.lower() in hint_terms else "dictionary") for a in applied]
         return text, relabelled, ("pronunciation" if applied else "text")
 
-    def _profile_sig(self, params: GenerationParams, cache: dict[str, Any]) -> Any:
-        if not params.profile_id:
-            return None
-        key = f"{params.profile_id}|{params.reference_id}"
-        if key not in cache:
-            try:
-                prof = self.generation.profiles.get(params.profile_id)
-                take = self.generation.profiles.take(prof, params.reference_id)
-                cache[key] = [prof.id, take.id if take else None, take.transcript if take else None]
-            except AppError:
-                cache[key] = [params.profile_id, "unavailable"]
-        return cache[key]
-
     def phrase_hash(self, p: Project, scene: Scene, ph: Phrase, *, entries: list[PronunciationEntry] | None = None,
                     cache: dict[str, Any] | None = None) -> str:
         """Everything that shapes the audio. Caption text, pauses and trims are deliberately NOT part of it."""
-        params = self.effective_params(p, scene, ph)
+        engine = self.projects.engine_for(p)
+        params = engine.run_params(self.effective_params(p, scene, ph))
         spoken, _, _ = self.spoken_text(params, ph, entries)
-        payload = {"engine": self.engine_name(), "spoken": spoken, "p": params.model_dump(mode="json"),
-                   "pf": self._profile_sig(params, cache if cache is not None else {})}
+        signature = engine.signature(params, self.projects.settings_for(p, engine), cache if cache is not None else {})
+        payload = {"engine": engine.audio_name(), "spoken": spoken, **signature}
         return hashlib.sha1(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
     # ------------------------------------------------------------------ state
@@ -359,6 +349,7 @@ class NarrationService:
         active = self._active.get(p.id) or {}
         for scene in p.scenes:
             for ph in scene.phrases:
+                ph.voice_changed = False
                 if not is_speakable(ph):
                     ph.state = "empty"
                     continue
@@ -372,11 +363,16 @@ class NarrationService:
                 if not ph.audio_file or not f.exists():
                     ph.state = "failed" if ph.error else "pending"
                     continue
-                if ph.error:
-                    ph.state = "failed"
-                    continue
-                use = entries if self.effective_params(p, scene, ph).use_pronunciation else []
-                ph.state = "ready" if ph.input_hash == self.phrase_hash(p, scene, ph, entries=use, cache=cache) else "outdated"
+                try:
+                    engine = self.projects.engine_for(p)
+                    params = self.effective_params(p, scene, ph)
+                    voice_id, _ = engine.voice_identity(params, self.projects.settings_for(p, engine))
+                    ph.voice_changed = self.projects.voice_differs(engine, voice_id, ph.engine_name, ph.voice_id)
+                    use = entries if params.use_pronunciation else []
+                    current = ph.input_hash == self.phrase_hash(p, scene, ph, entries=use, cache=cache)
+                except AppError:                          # unknown engine or damaged settings: never claim "current"
+                    current = False
+                ph.state = "failed" if ph.error else "ready" if current else "outdated"
 
     def stats(self, p: Project) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -429,19 +425,21 @@ class NarrationService:
                 raise ValidationFailed("Some selected phrases no longer exist or have no text.")
             if not req.phrase_ids:
                 raise ValidationFailed("No phrases are selected.")
+        engine = self.projects.engine_for(p)
+        settings = self.projects.settings_for(p, engine)
         for s in p.scenes:                                        # fail fast on voice problems before queueing
             first = next(iter(speakable(s)), None)
             if first:
-                self.generation.resolve_voice(self.effective_params(p, s, first))
+                engine.select_voice(engine.run_params(self.effective_params(p, s, first)), settings)
                 break
-        self.generation.engine_check()
-        if not self.generation.models.installed():
-            from ..core.errors import ModelNotReady
-            raise ModelNotReady("VoxCPM2 is not downloaded yet.", hint="Open Models, then press Download.")
+        engine.ensure_ready()
         self.require_not_running(project_id)
         targets = self._targets(p, req)
         if not targets:
             return {"status": "nothing_to_do", "message": "Every phrase already has current audio."}
+        if not req.allow_mixed:
+            self.projects.require_consistent_voices(
+                set(targets), [(ph.id, ph.voice_changed, ph.voice_label) for s in p.scenes for ph in s.phrases])
         self._active[project_id] = {"queued": set(targets), "current": None}
         try:
             job = self.jobs.submit("narration", f"Narration: {p.name}", {"project_id": p.id, **req.model_dump()})
@@ -479,11 +477,11 @@ class NarrationService:
             if not ids:
                 ctx.set_result(project_id=pid, generated=0, failed=0)
                 return
-            ctx.stage("loading_model", "Loading VoxCPM2" if not self.generation.engine.is_loaded() else "Model ready")
-            info = self.generation.models.ensure_loaded(ctx.log, lora_checkpoint=p.params.lora_checkpoint)
-            ctx.set_runtime(info)
+            engine = self.projects.engine_for(p)
+            ctx.set_runtime(engine.prepare(ctx, engine.run_params(p.params)))
             gen_total = audio_total = 0.0
-            done = 0
+            done = network_failures = 0
+            skipped: list[str] = []
             for k, phrase_id in enumerate(ids):
                 ctx.check_cancel()
                 self._active[pid]["queued"].discard(phrase_id)
@@ -495,19 +493,28 @@ class NarrationService:
                     gen_total += gen_s
                     audio_total += dur
                     done += 1
+                    network_failures = 0
                 except AppError as exc:
                     # one bad phrase never discards the others; its previous audio (if any) stays untouched
                     message = exc.message + (f" — {exc.hint}" if exc.hint else "")
                     self._update_phrase(pid, phrase_id, error=message)
                     failures.append(phrase_id)
                     ctx.log(f"{phrase_id} failed: {message}")
+                    network_failures = network_failures + 1 if exc.code in NETWORK_CODES else 0
+                    if exc.code in STOP_BATCH_CODES or network_failures >= MAX_NETWORK_FAILURES:
+                        skipped = ids[k + 1:]
+                        if skipped:
+                            ctx.log(f"Stopping: the speech service is not reachable. {len(skipped)} phrase(s) were not attempted.")
+                        break
                 finally:
                     self._active[pid]["current"] = None
             if audio_total:
                 ctx.set_metrics(audio_duration_s=audio_total, generation_s=gen_total)
-            ctx.set_result(project_id=pid, generated=done, failed=len(failures), failed_phrase_ids=failures)
+            ctx.set_result(project_id=pid, generated=done, failed=len(failures), failed_phrase_ids=failures,
+                           not_attempted=len(skipped))
             if failures:
-                raise AppError(f"{len(failures)} phrase(s) could not be generated; {done} succeeded.",
+                raise AppError(f"{len(failures)} phrase(s) could not be generated; {done} succeeded"
+                               + (f", {len(skipped)} not attempted." if skipped else "."),
                                hint="Open the failed phrases to read the reason, then press Regenerate on them.",
                                code="phrases_failed")
         finally:
@@ -520,15 +527,16 @@ class NarrationService:
         if found is None:
             return 0.0, 0.0                                       # deleted while queued
         scene, ph = found
-        params = self.effective_params(p, scene, ph)
-        voice = self.generation.resolve_voice(params)
+        engine = self.projects.engine_for(p)
+        params = engine.run_params(self.effective_params(p, scene, ph))
+        voice = engine.select_voice(params, self.projects.settings_for(p, engine))
         entries = [e for e in self.pronunciation.load().entries if e.enabled] if params.use_pronunciation else []
         spoken, _, _ = self.spoken_text(params, ph, entries)
         input_hash = self.phrase_hash(p, scene, ph, entries=entries)
         # The text is already final: stop the shared pipeline from applying the dictionary a second time.
         run_params = params.model_copy(update={"use_pronunciation": False})
         work = self.dir(pid) / "work" / phrase_id
-        out = self.generation.synthesize_script(ctx, spoken, run_params, voice, work_dir=work, tag="ph",
+        out = self.generation.synthesize_script(ctx, spoken, run_params, voice, engine=engine, work_dir=work, tag="ph",
                                                 progress_range=rng, label=label)
         data = out.data
         final = self.dir(pid) / PHRASE_DIR / f"{phrase_id}.wav"
@@ -536,15 +544,18 @@ class NarrationService:
         write_and_verify(tmp, data, out.sr, 24)                    # written and read back before it can replace anything
         final.parent.mkdir(parents=True, exist_ok=True)
         tmp.replace(final)
+        self.projects.store_originals(final.parent, phrase_id, out.sources)
         bounds = detect_speech_bounds(data, out.sr)
         stored = self._update_phrase(
             pid, phrase_id, audio_file=f"{PHRASE_DIR}/{phrase_id}.wav", sample_rate=out.sr, frames=int(data.shape[0]),
-            input_hash=input_hash, engine_name=self.engine_name(), synthetic=self.is_synthetic_engine(),
+            input_hash=input_hash, engine_name=engine.audio_name(), synthetic=engine.is_synthetic(),
+            voice_id=voice.voice_id, voice_label=voice.label, voice_settings=voice.settings,
             generation_seconds=round(out.generation_seconds, 2), generated_at=utcnow_iso(),
             speech_start_sample=bounds[0] if bounds else None, speech_end_sample=bounds[1] if bounds else None,
             peak_dbfs=peak_dbfs(data), error=None)
         if not stored:
             final.unlink(missing_ok=True)                           # the phrase was deleted while it was generating
+            self.projects.store_originals(final.parent, phrase_id, [])
         shutil.rmtree(work, ignore_errors=True)
         dur = data.shape[0] / out.sr
         ctx.log(f"{phrase_id}: {dur:.2f}s of audio")
@@ -670,7 +681,7 @@ class NarrationService:
                     rep.err("phrase-not-ready", ph.id, f"Phrase {ph.id} {label}.")
         if tl is not None and tl.entries and any(e.phrase.synthetic for e in tl.entries):
             rep.warn("synthetic-audio", "audio",
-                     "Some audio comes from a test engine, not VoxCPM2. The package will be marked synthetic.")
+                     "Some audio comes from a test engine, not real speech. The package will be marked synthetic.")
         return rep
 
     def validate(self, project_id: str) -> dict[str, Any]:
@@ -710,7 +721,8 @@ class NarrationService:
             opts = PackageOptions(
                 audio_format=req.audio_format or st.audio_format, bit_depth=st.bit_depth, mp3_bitrate_kbps=st.mp3_bitrate_kbps,
                 include_segment_files=st.include_segment_files if req.include_segment_files is None else req.include_segment_files,
-                synthetic=any(e.phrase.synthetic for e in tl.entries), engine_name=self.engine_name())
+                synthetic=any(e.phrase.synthetic for e in tl.entries),
+                engine_name="+".join(sorted({e.phrase.engine_name or "voxcpm2" for e in tl.entries})))
             rendered = self.render(p, tl)
             if st.loudness_target_lufs is not None:
                 opts.loudness = {"targetLufs": st.loudness_target_lufs, "measuredLufs": rendered.measured_lufs,
@@ -726,7 +738,7 @@ class NarrationService:
                 report = contract.validate_package(dest, private_markers=self._private_markers(p), expect_synthetic=opts.synthetic)
                 if req.output in ("zip", "both"):
                     zip_path = unique_path(dest.with_suffix(".zip"))
-                    self._write_zip(dest, zip_path, st.export_id)
+                    self._write_zip(dest, zip_path)
                     zrep = contract.validate_zip(zip_path)
                     report.issues.extend(zrep.issues)
                     report.checks.extend(zrep.checks)
@@ -745,12 +757,13 @@ class NarrationService:
                 shutil.rmtree(dest)                                  # only the verified archive is kept
             return self._export_result(p, dest, zip_path, req, summary, report, rendered, opts)
 
-    def _write_zip(self, folder: Path, zip_path: Path, top: str) -> None:
+    def _write_zip(self, folder: Path, zip_path: Path) -> None:
+        """Package files go at the top of the archive: Tech Video Studio's importer cannot unpack a wrapping folder."""
         part = zip_path.with_name(f".{zip_path.name}.part")
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as zf:
             for f in sorted(folder.rglob("*")):
                 if f.is_file():
-                    zf.write(f, f"{top}/{f.relative_to(folder).as_posix()}")
+                    zf.write(f, f.relative_to(folder).as_posix())
         part.replace(zip_path)
 
     def _check_zip_contents(self, zip_path: Path, report: contract.Report, opts: PackageOptions) -> None:
@@ -758,9 +771,7 @@ class NarrationService:
         self.paths.temp.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=self.paths.temp) as td, zipfile.ZipFile(zip_path) as zf:
             zf.extractall(td)
-            roots = [d for d in Path(td).iterdir()]
-            inner = roots[0] if len(roots) == 1 and roots[0].is_dir() else Path(td)
-            sub = contract.validate_package(inner, expect_synthetic=opts.synthetic)
+            sub = contract.validate_package(Path(td), expect_synthetic=opts.synthetic)
             for i in sub.issues:
                 if i.severity == "error":
                     report.err(i.code, f"zip:{i.path}", i.message)

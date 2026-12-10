@@ -1,10 +1,20 @@
 import { Link } from "react-router-dom";
-import { useModels } from "@/api/queries";
+import { useEngines, useModels } from "@/api/queries";
 import { Notice } from "./ui";
 
-/** Tells the user up-front when speech generation cannot work yet, and why. */
+/** Tells the user up-front when VoxCPM2 cannot generate yet, and why. Nothing is installed or downloaded from here. */
 export function ModelGate() {
+  const engines = useEngines();
   const { data } = useModels();
+  const availability = engines.data?.items?.find((e) => e.id === "voxcpm2")?.availability;
+  if (availability?.state === "disabled" || availability?.state === "deps_missing") {
+    return (
+      <Notice tone="info" title={availability.state === "disabled" ? "VoxCPM2 is turned off in Lite mode" : "VoxCPM2 is not installed on this computer"}>
+        Local voice cloning needs the optional AI libraries and the model. To use it here, quit and start with <code className="rounded bg-surface px-1">./start.sh --full</code>.
+        Microsoft Edge TTS works without them.
+      </Notice>
+    );
+  }
   if (!data) return null;
   if (!data.installed.installed) {
     return (

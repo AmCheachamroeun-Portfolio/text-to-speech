@@ -18,6 +18,7 @@ from typing import Any
 
 import psutil
 
+from ..core.settings import app_mode
 from . import audio
 
 GB = 1024 ** 3
@@ -52,10 +53,13 @@ def _cpu_model() -> str | None:
 def probe_torch(refresh: bool = False) -> dict[str, Any]:
     """Import PyTorch once (lazily) and report its accelerators. Cached."""
     global _torch_probe
-    if _torch_probe is not None and not refresh:
-        return _torch_probe
     info: dict[str, Any] = {"installed": False, "version": None, "cuda_available": False, "cuda_version": None,
                             "cuda_devices": [], "mps_built": False, "mps_available": False, "error": None}
+    if app_mode() == "lite":                      # never import PyTorch in Lite mode, even when it is installed
+        info["error"] = "Lite mode: PyTorch is not loaded."
+        return info
+    if _torch_probe is not None and not refresh:
+        return _torch_probe
     if importlib.util.find_spec("torch") is None:
         info["error"] = "PyTorch is not installed (install requirements-ai.txt)."
         _torch_probe = info
@@ -111,15 +115,15 @@ def detect(storage_path: Path, preferred_device: str = "auto") -> dict[str, Any]
     recommended = "cuda" if cuda else "mps" if mps else "cpu"
     warnings: list[str] = []
     ram_gb = vm.total / GB
-    if not torch_info["installed"]:
-        warnings.append("PyTorch / VoxCPM runtime is not installed, so speech generation is unavailable. "
-                        "Run ./start.sh --setup.")
+    if not torch_info["installed"] and app_mode() != "lite":
+        warnings.append("PyTorch / VoxCPM runtime is not installed, so VoxCPM2 is unavailable. "
+                        "Run ./start.sh --full to install it, or use Microsoft Edge TTS.")
     if apple_silicon and not mps and torch_info["installed"]:
         warnings.append("Apple Silicon detected but PyTorch reports MPS as unavailable; generation would fall back to the CPU.")
     if recommended == "mps" and ram_gb < 16:
         warnings.append(f"This Mac has {ram_gb:.0f} GB of memory. VoxCPM2 runs in float32 on MPS and needs roughly "
                         f"{EST_MEMORY_GB['mps']:.0f} GB (estimate); expect swapping or out-of-memory errors.")
-    if recommended == "cpu" and ram_gb < 8:
+    if recommended == "cpu" and ram_gb < 8 and torch_info["installed"]:
         warnings.append(f"Only {ram_gb:.0f} GB of memory is available; the model may not fit.")
     if recommended == "cpu" and torch_info["installed"]:
         warnings.append("No GPU acceleration detected. CPU generation works but is slow.")
