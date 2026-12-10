@@ -159,6 +159,9 @@ retry single phrases, check the timeline, then **Export for Tech Video Studio**.
 shown. Timing is exact (no drift); there is no word-level timing. Details: [docs/narration-production.md](docs/narration-production.md)
 and [docs/tech-video-studio-export.md](docs/tech-video-studio-export.md). To run Tech Video Studio's own importer on an export:
 `./scripts/verify-tvs-import.sh /path/to/tech-video-studio`.
+Already generated a classic scene project? Open it and press **Export for Tech Video Studio**: it makes a new narration
+project from the audio you already have (nothing is regenerated, the original is untouched). See
+[docs/tech-video-studio-export.md](docs/tech-video-studio-export.md).
 
 ## Other pages
 

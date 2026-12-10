@@ -131,6 +131,77 @@ class NarrationService:
         (self.dir(pid) / PHRASE_DIR).mkdir(parents=True)
         return self.projects.save(proj)
 
+    # ------------------------------------------------------------------ converting a classic project
+    def convert_classic(self, source_id: str, name: str = "", export_id: str = "") -> tuple[Project, dict[str, Any]]:
+        """Make a NEW narration project from a classic scene project, reusing its existing audio (nothing is regenerated).
+
+        The classic project is left untouched. Each classic scene becomes one scene holding one phrase (the scene's text and
+        its stored clip), so the exported segments are exactly the audio the person already approved. A scene whose audio
+        is current becomes a ready phrase; a scene with older audio is carried over as *outdated* (honest, never silently
+        current); a scene with no audio becomes a pending phrase.
+        """
+        src = self.projects.get(source_id)
+        if src.kind == "narration":
+            raise ValidationFailed("This project is already a narration project.",
+                                   hint="Open it and use the Export tab.")
+        self.projects.require_not_running(source_id)
+        usable = [s for s in src.scenes if s.text.strip()]
+        if not usable:
+            raise ValidationFailed("This project has no scene text to convert.")
+        title = (name.strip() or f"{src.name} - narration")[:100]
+        eid = export_id.strip() or suggest_export_id(src.name)
+        if not valid_export_id(eid):
+            raise ValidationFailed("The export id must be a lowercase slug such as \"csr-vs-ssr\".",
+                                   hint="Use a-z, 0-9 and single hyphens; up to 64 characters.")
+        now = utcnow_iso()
+        pid = new_id("proj")
+        text_all = " ".join(s.text for s in usable)
+        has_khmer = any("\u1780" <= c <= "\u17ff" for c in text_all)
+        has_latin = any(c.isascii() and c.isalpha() for c in text_all)
+        language = "mixed" if has_khmer and has_latin else "km" if has_khmer else "en"
+        proj = Project(id=pid, name=title, slug=sanitize_stem(title, default="project").replace(" ", "-").lower(),
+                       kind="narration", default_profile_id=src.default_profile_id, params=src.params.model_copy(deep=True),
+                       scene_pause_ms=src.scene_pause_ms, fps=src.fps,
+                       narration=NarrationSettings(language=language, export_id=eid), created_at=now, updated_at=now)
+        out_dir = self.dir(pid)
+        (out_dir / PHRASE_DIR).mkdir(parents=True)
+        summary: dict[str, Any] = {"source_project_id": src.id, "source_name": src.name, "scenes": len(usable),
+                                   "ready": 0, "outdated": 0, "pending": 0, "audio_copied": 0, "regenerated": 0}
+        try:
+            copies: list[tuple[str, Path, np.ndarray, int]] = []
+            for i, ss in enumerate(usable, 1):
+                sc = Scene(id=new_id("scn"), order=i, title=ss.title, pause_after_ms=ss.pause_after_ms,
+                           profile_id=ss.profile_id, style_instruction=ss.style_instruction)
+                ph = Phrase(id=self._next_phrase_id(proj), text=ss.text.strip())
+                sc.phrases = [ph]
+                proj.scenes.append(sc)
+                clip = self.dir(src.id) / "scenes" / f"{ss.id}.wav"
+                if ss.audio_file and clip.exists():
+                    data, sr = audio.read_audio(clip)
+                    data = audio.to_mono(data)
+                    if data.shape[0] > 0:
+                        copies.append((ph.id, out_dir / PHRASE_DIR / f"{ph.id}.wav", data, sr))
+                        ph.audio_file = f"{PHRASE_DIR}/{ph.id}.wav"
+                        ph.sample_rate, ph.frames = sr, int(data.shape[0])
+                        ph.generation_seconds = ss.generation_seconds
+                        bounds = detect_speech_bounds(data, sr)
+                        ph.speech_start_sample, ph.speech_end_sample = (bounds if bounds else (None, None))
+                        ph.peak_dbfs = peak_dbfs(data)
+                        ph.generated_at = src.updated_at
+                        ph.engine_name = self.engine_name()
+                        ph.synthetic = self.is_synthetic_engine()
+                        ph.input_hash = self.phrase_hash(proj, sc, ph) if ss.status == "ready" else "imported-outdated"
+                        summary["ready" if ss.status == "ready" else "outdated"] += 1
+                        continue
+                summary["pending"] += 1
+            for _pid, dest, data, sr in copies:
+                write_and_verify(dest, data, sr, 24)                 # written and read back before the project exists
+                summary["audio_copied"] += 1
+            return self.projects.save(proj), summary
+        except Exception:
+            shutil.rmtree(out_dir, ignore_errors=True)               # a failed conversion leaves nothing half-made
+            raise
+
     def _next_phrase_id(self, p: Project) -> str:
         used = {ph.id for s in p.scenes for ph in s.phrases}
         while True:

@@ -52,8 +52,8 @@ test plumbing. **None of the following has been verified by running the real thi
 
 ## Phase 6: narration production and Tech Video Studio export
 
-Last full run of `./scripts/test.sh`: lint clean, **163 backend tests passed** (5 more are opt-in and skipped by default),
-**34 frontend tests passed**, production build OK.
+Last full run of `./scripts/test.sh`: lint clean, **166 backend tests passed** (6 more are opt-in and skipped by default),
+**36 frontend tests passed**, production build OK.
 
 | Area | What was checked | Result |
 | --- | --- | --- |
@@ -65,6 +65,12 @@ Last full run of `./scripts/test.sh`: lint clean, **163 backend tests passed** (
 | Real TVS importer | `TVS_DIR=/tmp/tvs-verify` (a read-only checkout of Tech Video Studio, not modified): folder with and without segment clips, ZIP, MP3, mixed Khmer and English text | Accepted by `--dry-run`; a tampered package was rejected |
 | Browser | Real-browser pass (Playwright, fake engine): create, split, edit, generate, timeline, export, validation panel | Passed, no console errors |
 | Performance | 150 phrases (about 7.3 min of fake-engine audio): generate 7.1 s, timeline 0.03 s, waveform 0.35 s, project read 0.02 s, export (folder and ZIP with clips) 6.1 s | Fast; fake audio only, real model speed will be much slower |
+
+**Converting an existing classic project (checked against a copy of a real project, `tech-studio-demo-v3`: 5 real scenes,
+22.499 s).** In a real browser the classic page showed the button, the new narration project opened on its Export tab with
+5/5 phrases ready, and Folder + ZIP export validated (10 files, 22499 ms). The voice engine was set to refuse any synthesis
+and was never called. The classic project and audio were byte-identical afterwards, its Remotion export still worked, and
+Tech Video Studio's own importer accepted the folder and the ZIP (`--dry-run`, nothing written there).
 
 **Not proven:** the tests use the labelled fake engine (tones). They show timing, packaging and the contract are correct. They
 do not show that VoxCPM2 produces good Khmer or English narration, and exports made from test audio are flagged

@@ -18,6 +18,8 @@
 * MP3 export is approximate to a few ms relative to the WAV timeline (encoder padding); use WAV for exact timing.
 * The validator in this app is a port of Tech Video Studio's rules; TVS's own importer is the final authority
   ([shared-schema.md](shared-schema.md)).
+* Converting a classic project (`POST /api/narration/projects/{id}/convert`) makes one segment per classic scene, because the
+  stored audio is one clip per scene. Its clips are labelled with the voice engine that is running at conversion time.
 * Legacy scene endpoints (`/projects/{id}/generate`, `/merge`, `/export`) refuse narration projects with a clear message;
   use `/api/narration/...`.
 

@@ -66,3 +66,18 @@ def test_tech_video_studio_rejects_a_tampered_package(client: TestClient, ctx: A
     t = (pkg / "timing.json").read_text(encoding="utf-8")
     (pkg / "timing.json").write_text(t.replace('"startMs": 0', '"startMs": 99999999', 1), encoding="utf-8")
     assert _importer(pkg).returncode != 0
+
+
+def test_tech_video_studio_accepts_a_converted_classic_project(client: TestClient, ctx: Any):
+    """An existing classic project (already generated) is converted without regenerating, exported as folder and ZIP,
+    and Tech Video Studio's own importer accepts both."""
+    classic = client.post("/api/projects", json={"name": "tech-studio-demo-v3", "script": MIXED, "split": "headings"}).json()
+    r = client.post(f"/api/projects/{classic['id']}/generate", json={"merge": True})
+    assert wait_job(client, r.json()["id"], timeout=60)["status"] == "completed"
+    new = client.post(f"/api/narration/projects/{classic['id']}/convert", json={}).json()
+    out = client.post(f"/api/narration/projects/{new['id']}/export", json={"output": "both", "include_segment_files": True})
+    assert out.status_code == 200, out.text
+    for name in (out.json()["folder"], out.json()["zip"]):
+        res = _importer(ctx.paths.exports / name)
+        assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
+        assert "NOT IMPORTED" not in res.stdout + res.stderr

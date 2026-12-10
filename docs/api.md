@@ -2,7 +2,7 @@
 
 The backend exposes a JSON API under `/api` on `http://127.0.0.1:8000`. It is for this app's interface; it is not a public
 service and has no authentication (it only listens on this computer). Interactive docs while the app runs:
-**http://localhost:8000/api/docs**. This table was generated from the app's own OpenAPI schema (120 operations).
+**http://localhost:8000/api/docs**. This table was generated from the app's own OpenAPI schema (121 operations).
 
 Errors always look like `{"error": {"code", "message", "hint", "details"}}`. Destructive calls need `?confirm=true`.
 Live job updates: `GET /api/jobs/stream` (Server-Sent Events).
@@ -67,6 +67,7 @@ Live job updates: `GET /api/jobs/stream` (Server-Sent Events).
 | GET | `/api/narration/contract` | Contract Info |
 | GET | `/api/narration/projects/{project_id}/audio` | Full Audio |
 | GET | `/api/narration/projects/{project_id}/captions.{fmt}` | Captions |
+| POST | `/api/narration/projects/{project_id}/convert` | Convert Classic |
 | POST | `/api/narration/projects/{project_id}/export` | Export |
 | POST | `/api/narration/projects/{project_id}/generate` | Generate |
 | POST | `/api/narration/projects/{project_id}/import` | Import Script |

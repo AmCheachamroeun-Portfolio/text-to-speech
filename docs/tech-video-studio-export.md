@@ -26,6 +26,22 @@ was measured. It never contains `words`. If the audio came from a test engine, `
 **Privacy:** the package never contains voice profile ids or names, reference recordings, transcripts of references, or
 local file paths. This is checked before success is reported.
 
+## I already generated scenes in a classic project
+
+Classic scene projects (the ones with a **Remotion package** export) can still be exported for Tech Video Studio, with no
+regeneration and no change to the original project:
+
+1. Open the project in Batch Studio. Press **Export for Tech Video Studio** (top right, and at the top of its Export tab).
+2. Read the explanation and press **Create narration project**. A *new* project named "<name> - narration" is created from the
+   scenes' existing audio. Your classic project, its scene audio and its Remotion export are left exactly as they were.
+3. The app opens the new project's **Export** tab. Press **Export for Tech Video Studio** there.
+
+Each classic scene becomes one segment (one scene = one phrase), so the exported audio is exactly the audio you already
+approved and the total length matches your existing merged narration. Scenes edited after generating are carried over as
+*outdated* and scenes with no audio as *pending*; those must be generated before export, so a package never claims audio that
+no longer matches its text. To get sentence-level segments instead, create a narration project from the script (this does
+require generating again).
+
 ## Options
 
 * **Output:** folder, ZIP only, or both. A ZIP has one top-level folder named after the export id. A ZIP-only export keeps

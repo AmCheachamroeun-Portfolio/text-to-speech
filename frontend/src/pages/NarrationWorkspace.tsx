@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, Play, Plus, RefreshCw, Square, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, errorMessage, url } from "@/api/client";
 import { keys, useProfiles } from "@/api/queries";
 import type { JobSummary, NarrationExportResult, NarrationSettings, PhraseText, Project, ValidationReport } from "@/api/types";
@@ -26,7 +26,9 @@ export function NarrationWorkspace({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
   const toast = useUi((s) => s.toast);
   const profiles = useProfiles();
-  const [tab, setTab] = useState<Tab>("script");
+  const [params] = useSearchParams();
+  const wanted = params.get("tab");
+  const [tab, setTab] = useState<Tab>(["script", "voice", "pronunciation", "timeline", "export"].includes(wanted ?? "") ? (wanted as Tab) : "script");
   const [drafts, setDrafts] = useState<DraftScene[] | null>(null);
   const [save, setSave] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [selected, setSelected] = useState<Set<string>>(new Set());

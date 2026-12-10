@@ -7,6 +7,7 @@ import { keys, useProfiles } from "@/api/queries";
 import type { JobSummary, Project, ProjectListItem, SubtitleCue, Timeline } from "@/api/types";
 import { AccuracyBadge, CueTable } from "@/components/GenerationResult";
 import { ModelGate } from "@/components/ModelGate";
+import { ExportForTvsButton } from "@/components/ConvertToNarration";
 import { ProjectVoice } from "@/components/ProjectVoice";
 import { Waveform } from "@/components/Waveform";
 import { NarrationWorkspace } from "./NarrationWorkspace";
@@ -165,7 +166,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   return (
     <>
       <PageHeader title={project.name} description={<><Link to="/batch" className="text-accent hover:underline">All projects</Link> · {ready}/{project.scenes.length} scenes ready{project.narration_duration_s ? ` · narration ${formatDuration(project.narration_duration_s)}` : ""}</>}
-        actions={<Button variant="danger" onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /> Delete</Button>} />
+        actions={<><ExportForTvsButton project={project} variant="secondary" /><Button variant="danger" onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /> Delete</Button></>} />
       <div className="mb-5"><ModelGate /></div>
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
@@ -310,9 +311,18 @@ function ExportView({ project }: { project: Project }) {
     mutationFn: () => api.post<{ folder: string; path: string; files: string[]; zip: string | null }>(`/projects/${project.id}/export`, { folder_name: folder, fps, formats: [wav && "wav", mp3 && "mp3"].filter(Boolean), zip_package: zip }),
     onSuccess: (r) => toast({ kind: "success", title: "Package exported", body: r.path }),
   });
-  if (!ready) return <Notice tone="info" title="Generate every scene first">Export uses the real scene audio and timing.</Notice>;
+  const tvs = (
+    <Card title="Tech Video Studio" className="col-span-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="max-w-2xl text-[13px] text-muted">Need the Tech Video Studio narration package (<code>timing.json</code>, <code>narration.wav</code>, captions, <code>script.txt</code>)? It reuses this project’s existing audio without regenerating anything, and the Remotion package below stays available.</p>
+        <ExportForTvsButton project={project} />
+      </div>
+    </Card>
+  );
+  if (!ready) return <div className="space-y-5">{tvs}<Notice tone="info" title="Generate every scene first">The Remotion package uses the real scene audio and timing.</Notice></div>;
   return (
     <div className="grid grid-cols-5 gap-6">
+      {tvs}
       <Card title="Remotion package" className="col-span-3">
         <div className="space-y-4">
           <p className="text-[13px] text-muted">Creates a folder with the narration, one audio file per scene, subtitles, <code>scene-manifest.json</code>, <code>timing.json</code>, metadata and a README for Remotion. Existing exports are never overwritten.</p>

@@ -12,6 +12,7 @@ from ..api_common import get_ctx
 from ..context import AppContext
 from ..core.errors import ValidationFailed
 from ..schemas import (
+    ConvertClassicRequest,
     NarrationExportRequest,
     NarrationGenerateRequest,
     NarrationSettings,
@@ -45,6 +46,17 @@ def import_script(project_id: str, body: SplitPhrasesRequest, replace: bool = Qu
                   ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     ctx.narration.import_script(project_id, body.script, body.group_by, body.max_phrase_chars, replace=replace)
     return _project_out(ctx, project_id)
+
+
+@router.post("/projects/{project_id}/convert")
+def convert_classic(project_id: str, body: ConvertClassicRequest | None = None,
+                    ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    """Create a narration project from a classic scene project, reusing its audio. The classic project is not changed."""
+    body = body or ConvertClassicRequest()
+    new, summary = ctx.narration.convert_classic(project_id, body.name, body.export_id)
+    out = _project_out(ctx, new.id)
+    out["conversion"] = summary
+    return out
 
 
 @router.put("/projects/{project_id}/structure")

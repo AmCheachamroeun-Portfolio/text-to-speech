@@ -367,6 +367,11 @@ class NarrationExportRequest(Base):
     audio_format: Literal["wav", "mp3"] | None = None
 
 
+class ConvertClassicRequest(Base):
+    name: str = Field("", max_length=100)
+    export_id: str = Field("", max_length=64)
+
+
 class SplitPhrasesRequest(Base):
     script: str = Field(max_length=500_000)
     group_by: Literal["headings", "paragraphs", "single"] = "headings"

@@ -523,3 +523,85 @@ def test_structure_put_returns_ids_for_new_phrases_by_client_key(client: TestCli
     assert out["id_map"]["tmp-scene"] == out["scenes"][1]["id"]
     again = _put(client, p["id"], _structure(out))                 # re-sending the adopted ids creates nothing new
     assert [ph["id"] for ph in _phrases(again)] == [ph["id"] for ph in _phrases(out)]
+
+
+# ------------------------------------------------------------------ converting an existing classic project
+CLASSIC_SCRIPT = ("# One\nតើអ្នកធ្លាប់ឆ្ងល់ទេថា API ដំណើរការយ៉ាងដូចម្តេច?\n\n# Two\nClient នឹងផ្ញើ Request ទៅកាន់ Server។\n\n"
+                  "# Three\nServer នឹងផ្ញើ Response ត្រឡប់មកវិញ។")
+
+
+def _classic_with_audio(client: TestClient) -> dict[str, Any]:
+    r = client.post("/api/projects", json={"name": "tech-studio-demo-v3", "script": CLASSIC_SCRIPT, "split": "headings"})
+    assert r.status_code == 200, r.text
+    pid = r.json()["id"]
+    g = client.post(f"/api/projects/{pid}/generate", json={"merge": True})
+    assert g.status_code == 200, g.text
+    assert wait_job(client, g.json()["id"], timeout=30)["status"] == "completed"
+    return client.get(f"/api/projects/{pid}").json()
+
+
+def test_convert_classic_reuses_audio_without_regenerating(client: TestClient, ctx, engine):
+    src = _classic_with_audio(client)
+    assert src["kind"] == "scenes" and all(s["status"] == "ready" for s in src["scenes"])
+    before = [(ctx.paths.projects / src["id"] / "scenes" / f"{s['id']}.wav").read_bytes() for s in src["scenes"]]
+    src_json = (ctx.paths.projects / src["id"] / "project.json").read_bytes()
+    calls = len(engine.calls)
+
+    r = client.post(f"/api/narration/projects/{src['id']}/convert", json={})
+    assert r.status_code == 200, r.text
+    new = r.json()
+    assert new["kind"] == "narration" and new["id"] != src["id"] and new["name"] == "tech-studio-demo-v3 - narration"
+    assert new["conversion"] == {"source_project_id": src["id"], "source_name": "tech-studio-demo-v3", "scenes": 3, "ready": 3,
+                                 "outdated": 0, "pending": 0, "audio_copied": 3, "regenerated": 0}
+    assert len(engine.calls) == calls                                # the voice engine was not called
+    assert new["narration"]["export_id"] == "tech-studio-demo-v3" and new["narration"]["language"] == "mixed"
+    phrases = _phrases(new)
+    assert [ph["state"] for ph in phrases] == ["ready"] * 3
+    # same audio: the samples of every clip are identical to the classic scene clip
+    for s, ph in zip(src["scenes"], phrases, strict=True):
+        a, sr_a = sf.read(str(ctx.paths.projects / src["id"] / "scenes" / f"{s['id']}.wav"), dtype="float64")
+        b, sr_b = sf.read(str(ctx.paths.projects / new["id"] / ph["audio_file"]), dtype="float64")
+        assert sr_a == sr_b and a.shape[0] == b.shape[0] == ph["frames"]
+        assert abs(a.reshape(a.shape[0], -1)[:, 0] - b.reshape(b.shape[0], -1)[:, 0]).max() < 2e-4
+        assert ph["text"] == s["text"]
+    # the original project and its audio are untouched
+    assert (ctx.paths.projects / src["id"] / "project.json").read_bytes() == src_json
+    assert before == [(ctx.paths.projects / src["id"] / "scenes" / f"{s['id']}.wav").read_bytes() for s in src["scenes"]]
+    assert client.get(f"/api/projects/{src['id']}").json()["kind"] == "scenes"
+
+    # the converted project exports a valid Tech Video Studio package with the same audio length
+    out = _export(client, new["id"], output="both", include_segment_files=True)
+    assert out.status_code == 200, out.text
+    body = out.json()
+    assert body["validation"]["ok"]
+    pkg = ctx.paths.exports / body["folder"]
+    assert contract.validate_package(pkg).ok and contract.validate_zip(ctx.paths.exports / body["zip"]).ok
+    doc = json.loads((pkg / "timing.json").read_text(encoding="utf-8"))
+    assert doc["schemaVersion"] == "1.0.0" and doc["projectId"] == "tech-studio-demo-v3"
+    assert len(doc["segments"]) == 3 and all(isinstance(s["startMs"], int) and isinstance(s["endMs"], int) for s in doc["segments"])
+    assert not any(n.endswith(".DS_Store") or "__MACOSX" in n for n in zipfile.ZipFile(ctx.paths.exports / body["zip"]).namelist())
+    classic_total = client.get(f"/api/projects/{src['id']}").json()["narration_duration_s"]
+    assert abs(doc["audio"]["durationMs"] / 1000 - classic_total) < 0.01      # same length as the narration you already had
+
+
+def test_convert_classic_marks_old_audio_outdated_and_missing_audio_pending(client: TestClient, ctx):
+    src = _classic_with_audio(client)
+    scenes = [{"id": s["id"], "title": s["title"], "text": s["text"], "pause_after_ms": s["pause_after_ms"]} for s in src["scenes"]]
+    scenes[0]["text"] += " Edited after generating."
+    scenes.append({"id": None, "title": "Four", "text": "A brand new scene.", "pause_after_ms": None})
+    assert client.put(f"/api/projects/{src['id']}/scenes", json={"scenes": scenes}).status_code == 200
+    new = client.post(f"/api/narration/projects/{src['id']}/convert", json={"name": "Second try"}).json()
+    assert new["name"] == "Second try"
+    assert [ph["state"] for ph in _phrases(new)] == ["outdated", "ready", "ready", "pending"]
+    assert new["conversion"]["outdated"] == 1 and new["conversion"]["pending"] == 1
+    assert _export(client, new["id"]).status_code == 422                 # honest: not exportable until fixed
+
+
+def test_convert_classic_rejects_narration_projects_and_bad_ids(client: TestClient, ctx):
+    n = _create(client)
+    assert client.post(f"/api/narration/projects/{n['id']}/convert", json={}).status_code == 422
+    src = _classic_with_audio(client)
+    bad = client.post(f"/api/narration/projects/{src['id']}/convert", json={"export_id": "Not A Slug"})
+    assert bad.status_code == 422
+    assert sorted(p.name for p in ctx.paths.projects.iterdir()) == sorted([n["id"], src["id"]])    # nothing half-made
+    assert client.post("/api/narration/projects/proj-nope/convert", json={}).status_code == 404
