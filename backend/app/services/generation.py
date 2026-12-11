@@ -27,10 +27,11 @@ from .model_manager import MODEL_ID, ModelManager
 from .profiles import ProfileService
 from .pronunciation import PronunciationStore, apply_pronunciation
 from .subtitles import cues_from_segments
-from .text import count_graphemes, detect_language, estimate_duration_s, pause_after_ms, segment_text
+from .text import TextSegment, count_graphemes, detect_language, estimate_duration_s, pause_after_ms, segment_text
 from .tts_engines import EngineRegistry, SpeechEngine, VoiceSelection
 
 SILENCE_PEAK = 1e-4
+SINGLE_TAKE_MAX_CHARS = 400      # longer text falls back to sentence segments (long takes drop or repeat words)
 MODEL_IDS = {DEFAULT_ENGINE: MODEL_ID, "edge-tts": "microsoft-edge-tts"}
 
 
@@ -192,11 +193,15 @@ class GenerationService:
     # ------------------------------------------------------------------ the pipeline
     def synthesize_script(self, ctx: JobContext, text: str, params: GenerationParams, voice: VoiceSelection, *,
                           engine: SpeechEngine, work_dir: Path, tag: str,
-                          progress_range: tuple[float, float] = (0.0, 1.0), label: str = "") -> SynthOutput:
+                          progress_range: tuple[float, float] = (0.0, 1.0), label: str = "",
+                          single_take: bool = False) -> SynthOutput:
         entries = self.pronunciation.load().entries if params.use_pronunciation else []
         segs = segment_text(text)
         if not segs:
             raise ValidationFailed("The script has no speakable text.")
+        whole = " ".join(text.split())
+        if single_take and len(segs) > 1 and len(whole) <= SINGLE_TAKE_MAX_CHARS:
+            segs = [TextSegment(whole, 0, len(whole), "sentence", True)]
         seg_dir = work_dir / "segments"
         seg_dir.mkdir(parents=True, exist_ok=True)
         speaker = engine.speaker(params, voice, segments=len(segs))

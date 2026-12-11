@@ -13,12 +13,14 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
 from app.schemas import Phrase, Project, Scene
 from app.services import narration_contract as contract
+from app.services.narration_audio import limit_peaks
 from app.services.narration_timeline import build_timeline, ms_at, samples_for_ms
 
 from .conftest import FakeEngine, wait_job
@@ -206,6 +208,36 @@ def test_selected_phrase_regenerates_even_when_current(client: TestClient, engin
 
 
 # ------------------------------------------------------------------ timeline and audio
+def test_single_take_speaks_a_block_of_sentences_once_and_only_then_changes_the_hash(client: TestClient, engine: FakeEngine):
+    p = _create(client, script="One short sentence here. And a second sentence follows it.", group_by="single")
+    st = _structure(p)
+    block = "What about the same site with server rendering? The server builds the page before it is sent."
+    st["scenes"][0]["phrases"] = [{"id": st["scenes"][0]["phrases"][0]["id"], "text": block}]
+    p = _put(client, p["id"], st)
+    _generate(client, p["id"])
+    assert len(engine.calls) == 2                                 # default: one take per sentence, as before
+    engine.calls.clear()
+
+    r = client.put(f"/api/narration/projects/{p['id']}/settings", json={**p["narration"], "single_take_phrases": True})
+    assert _phrases(r.json())[0]["state"] == "outdated"
+    _generate(client, p["id"])
+    assert [c.text for c in engine.calls] == [block]              # the whole block, question mark included, in one take
+
+    back = client.put(f"/api/narration/projects/{p['id']}/settings", json={**p["narration"], "single_take_phrases": False})
+    assert _phrases(back.json())[0]["state"] == "outdated"
+
+
+def test_single_take_falls_back_to_sentences_when_the_block_is_too_long(client: TestClient, engine: FakeEngine):
+    long_block = " ".join(f"This is sentence number {i} of a very long block." for i in range(12))
+    p = _create(client, script="Placeholder sentence for creation.", group_by="single")
+    st = _structure(p)
+    st["scenes"][0]["phrases"] = [{"id": st["scenes"][0]["phrases"][0]["id"], "text": long_block}]
+    p = _put(client, p["id"], st)
+    client.put(f"/api/narration/projects/{p['id']}/settings", json={**p["narration"], "single_take_phrases": True})
+    _generate(client, p["id"])
+    assert len(long_block) > 400 and len(engine.calls) > 1
+
+
 def test_timeline_matches_audio_and_is_gapless_with_exact_pauses(client: TestClient):
     p = _create(client)
     pid = p["id"]
@@ -365,6 +397,38 @@ def test_loudness_target_changes_level_but_not_duration(client: TestClient, ctx)
     b, _ = sf.read(str(ctx.paths.exports / loud["folder"] / "narration.wav"))
     assert len(a) == len(b) and abs(b).max() != abs(a).max()
     assert 20 * __import__("math").log10(abs(b).max()) <= -0.99
+
+
+def test_limiter_holds_the_ceiling_without_changing_length_or_distant_audio():
+    sr = 48000
+    t = np.arange(sr) / sr
+    data = (0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)[:, None]
+    data[24000:24100] *= 5.0                                              # a burst far above the ceiling
+    out, reduction, share = limit_peaks(data, sr)
+    ceiling = 10 ** (-1 / 20)
+    assert out.shape == data.shape and np.abs(out).max() <= ceiling + 1e-6
+    assert np.array_equal(out[:20000], data[:20000])                      # untouched before the burst
+    np.testing.assert_allclose(out[-2000:], data[-2000:], atol=1e-3)      # and fully recovered after it
+    assert np.all(np.abs(out) <= np.abs(data) + 1e-6)                     # it only ever turns down
+    assert 3.0 < reduction < 5.0 and 0 < share < 0.6
+    quiet, none, zero = limit_peaks(data[:1000], sr)
+    assert none == 0 and zero == 0 and np.array_equal(quiet, data[:1000])
+
+
+def test_peak_limiter_setting_changes_only_the_assembled_level(client: TestClient, ctx):
+    p = _create(client, script="A sentence long enough to measure loudness properly.")
+    pid = p["id"]
+    _generate(client, pid)
+    s = client.get(f"/api/projects/{pid}").json()["narration"]
+    client.put(f"/api/narration/projects/{pid}/settings", json={**s, "loudness_target_lufs": -6.0})
+    plain = _export(client, pid).json()
+    r = client.put(f"/api/narration/projects/{pid}/settings", json={**s, "loudness_target_lufs": -6.0, "peak_limiter": True})
+    assert _phrases(r.json())[0]["state"] == "ready"
+    limited = _export(client, pid).json()
+    assert limited["duration_ms"] == plain["duration_ms"] and "limiter" in limited["loudness"]
+    assert limited["loudness"]["gainDb"] >= plain["loudness"]["gainDb"]
+    b, _ = sf.read(str(ctx.paths.exports / limited["folder"] / "narration.wav"))
+    assert 20 * np.log10(np.abs(b).max()) <= -0.99
 
 
 def test_invalid_export_id_and_duplicate_scene_keys_block_export(client: TestClient):

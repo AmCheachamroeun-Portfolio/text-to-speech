@@ -12,6 +12,13 @@ kinds live side by side in Batch Studio and you choose when you create the proje
 3. The app measures every generated clip, puts them in order with the pauses you chose, and builds **one timeline**.
    The narration audio, `timing.json`, `captions.srt` and `captions.vtt` all come from that one timeline.
 
+## Blocks of several sentences
+
+A phrase may hold several related sentences. By default the engine still generates each sentence separately. Turn on
+**Speak each phrase in one take** (Export tab, setting `single_take_phrases`) to generate the block as one take, so
+intonation carries across it. Blocks longer than 400 characters are split by sentence anyway. The block is still one
+caption and one exported segment: there is no timing inside it. See [narration-guidelines.md](narration-guidelines.md).
+
 ## Working with phrases
 
 * **Ids** are stable (`p001`, `p002`, …). Editing, moving, duplicating or deleting a phrase never changes another
@@ -69,6 +76,9 @@ are only listed as suggestions. VoxCPM2 has no phoneme or SSML control, so none 
   within a few milliseconds of the WAV timeline.
 * Optional **loudness normalisation**: FFmpeg measures the integrated loudness, one gain is applied to the whole narration
   to reach your target (for example −16 LUFS), limited so no sample peak passes −1 dBFS. Length never changes.
+* Speech often cannot reach the target with gain alone because a few peaks are much louder than the rest. **Gently limit
+  peaks to reach the target** (`peak_limiter`) turns down only those peaks, by at most 6 dB, with a look-ahead envelope:
+  same length, no delay, nothing above −1 dBFS, generated clips untouched. The export records how much was reduced.
 * Every file is written, read back and compared with what was meant to be written before it is accepted.
 
 ## Timeline tab

@@ -22,6 +22,7 @@ from .narration_timeline import Entry, Timeline
 
 EDGE_FADE_MS = 5          # applied only where the user trimmed a clip, to avoid a click at the cut
 PEAK_CEILING_DBFS = -1.0  # loudness gain never pushes the sample peak above this
+MAX_LIMITING_DB = 6.0     # the most the limiter is ever allowed to take off a peak; more would be audible
 
 
 def detect_speech_bounds(data: np.ndarray, sr: int, *, threshold_db: float = -45.0, window_ms: int = 5) -> tuple[int, int] | None:
@@ -106,6 +107,34 @@ def loudness_gain(measured_lufs: float | None, peak_dbfs: float | None, target_l
     if gain > limit:
         return round(limit, 3), True
     return round(gain, 3), False
+
+
+def limit_peaks(data: np.ndarray, sr: int, *, ceiling_db: float = PEAK_CEILING_DBFS,
+                release_ms: float = 80.0) -> tuple[np.ndarray, float, float]:
+    """Look-ahead peak limiter: only a smooth volume envelope, same length, no delay, no sample above the ceiling.
+
+    The gain is worked out per 1 ms block, starts falling about 5 ms before a peak and recovers over ``release_ms``.
+    Returns (limited audio, largest reduction in dB, fraction of the audio reduced by more than 0.1 dB).
+    """
+    n = data.shape[0]
+    ceiling = 10 ** (ceiling_db / 20)
+    peaks = np.max(np.abs(data), axis=1).astype(np.float64)
+    if n == 0 or peaks.max() <= ceiling:
+        return data, 0.0, 0.0
+    block = max(1, sr // 1000)
+    padded = np.pad(peaks, (0, (-n) % block))
+    need = np.minimum(1.0, ceiling / np.maximum(padded.reshape(-1, block).max(axis=1), 1e-12))
+    look = 5                                                              # blocks of smoothing on each side
+    view = np.lib.stride_tricks.sliding_window_view
+    env = view(np.pad(need, 2 * look, mode="edge"), 4 * look + 1).min(axis=1)
+    recover = 1.0 - math.exp(-1.0 / release_ms)
+    for i in range(1, env.size):
+        env[i] = min(env[i], env[i - 1] + (1.0 - env[i - 1]) * recover)
+    env = view(np.pad(env, look, mode="edge"), 2 * look + 1).mean(axis=1)
+    centres = np.arange(env.size) * block + (block - 1) / 2
+    gain = np.interp(np.arange(n), centres, env)
+    out = np.clip(data * gain[:, None], -ceiling, ceiling).astype(np.float32)    # clip only absorbs float rounding
+    return out, round(float(-20 * np.log10(gain.min())), 3), round(float(np.mean(gain < 10 ** (-0.1 / 20))), 5)
 
 
 def write_and_verify(path: Path, data: np.ndarray, sr: int, bit_depth: int) -> dict:

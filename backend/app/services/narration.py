@@ -40,7 +40,17 @@ from . import narration_contract as contract
 from .exports import display_path
 from .generation import GenerationService
 from .jobs import JobContext, JobManager
-from .narration_audio import assemble, detect_speech_bounds, loudness_gain, measure_loudness, peak_dbfs, write_and_verify
+from .narration_audio import (
+    MAX_LIMITING_DB,
+    PEAK_CEILING_DBFS,
+    assemble,
+    detect_speech_bounds,
+    limit_peaks,
+    loudness_gain,
+    measure_loudness,
+    peak_dbfs,
+    write_and_verify,
+)
 from .narration_export import PackageOptions, write_package
 from .narration_text import ParsedScene, parse_script, suggest_export_id, valid_export_id, valid_scene_key
 from .narration_timeline import (
@@ -72,6 +82,7 @@ class Rendered:
     measured_lufs: float | None
     limited: bool
     peak_dbfs: float | None
+    limiter: dict[str, float] | None = None
 
 
 class NarrationService:
@@ -339,6 +350,8 @@ class NarrationService:
         spoken, _, _ = self.spoken_text(params, ph, entries)
         signature = engine.signature(params, self.projects.settings_for(p, engine), cache if cache is not None else {})
         payload = {"engine": engine.audio_name(), "spoken": spoken, **signature}
+        if p.narration.single_take_phrases:
+            payload["single_take"] = True
         return hashlib.sha1(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
     # ------------------------------------------------------------------ state
@@ -537,7 +550,8 @@ class NarrationService:
         run_params = params.model_copy(update={"use_pronunciation": False})
         work = self.dir(pid) / "work" / phrase_id
         out = self.generation.synthesize_script(ctx, spoken, run_params, voice, engine=engine, work_dir=work, tag="ph",
-                                                progress_range=rng, label=label)
+                                                progress_range=rng, label=label,
+                                                single_take=p.narration.single_take_phrases)
         data = out.data
         final = self.dir(pid) / PHRASE_DIR / f"{phrase_id}.wav"
         tmp = work / "phrase.wav"
@@ -593,9 +607,19 @@ class NarrationService:
             write_and_verify(probe, data, tl.sample_rate, 24)
             measured = measure_loudness(probe)
         gain, limited = loudness_gain(measured, peak, target)
+        use_limiter = p.narration.peak_limiter and measured is not None and peak is not None
+        if use_limiter:
+            wanted = target - measured
+            gain = round(min(wanted, PEAK_CEILING_DBFS - peak + MAX_LIMITING_DB), 3)
+            limited = gain < wanted
         if gain:
             data, clips = assemble(self.dir(p.id), tl, gain)
-        return Rendered(data, clips, gain, measured, limited, peak_dbfs(data))
+        info = None
+        if use_limiter:
+            data, reduction, share = limit_peaks(data, tl.sample_rate)
+            clips = [data[e.start:e.end] for e in tl.entries]       # segment files match the narration
+            info = {"ceilingDbfs": PEAK_CEILING_DBFS, "maxReductionDb": reduction, "reducedFraction": share}
+        return Rendered(data, clips, gain, measured, limited, peak_dbfs(data), info)
 
     def preview_path(self, project_id: str) -> Path:
         with self.lock(project_id):
@@ -727,6 +751,8 @@ class NarrationService:
             if st.loudness_target_lufs is not None:
                 opts.loudness = {"targetLufs": st.loudness_target_lufs, "measuredLufs": rendered.measured_lufs,
                                  "gainDb": rendered.gain_db, "peakLimited": rendered.limited}
+                if rendered.limiter:
+                    opts.loudness["limiter"] = rendered.limiter
             pron = self._package_pronunciation(p, tl)
             name = sanitize_stem(req.folder_name or st.export_id, default="narration").replace(" ", "-")
             self.paths.exports.mkdir(parents=True, exist_ok=True)

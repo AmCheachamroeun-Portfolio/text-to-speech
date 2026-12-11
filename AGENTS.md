@@ -27,7 +27,9 @@ exports packages for Tech Video Studio). See [docs/speech-engines.md](docs/speec
   output is labelled synthetic (`audio.metadata.synthetic = true`). Do not claim real-voice quality from them.
 * Honesty: say what was verified and what was not. Real speech is verified only by the user's manual checks
   (`scripts/verify-edge-tts.sh`, `scripts/verify-real-inference.sh`, and listening).
-* Do not generate or commit the actual "CSR vs SSR" narration; it is the user's content.
+* Narration scripts and audio are the user's content: generate them only when asked, never rewrite an approved script,
+  never commit them (`storage/`, `exports/` stay untracked), and never call them approved until the user has listened.
+  Follow [docs/narration-guidelines.md](docs/narration-guidelines.md).
 * Never put private data (voice profile ids/names, reference recordings, local paths) into exported packages.
 
 ## Compatibility rules (do not break)

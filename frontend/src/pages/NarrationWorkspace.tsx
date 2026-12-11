@@ -424,6 +424,8 @@ function ExportTab({ project, beforeAction, onSettings, onSceneKeys }: { project
           <div className="mt-4 space-y-3">
             <Toggle checked={loud} onChange={setLoud} label="Normalise loudness" hint="Measures the narration with FFmpeg and applies one gain so it reaches the target, never pushing peaks above −1 dBFS. Length never changes." />
             {loud && <Field label="Target loudness (LUFS)" htmlFor="x-lufs"><TextInput id="x-lufs" type="number" min={-40} max={-6} step={1} value={s.loudness_target_lufs ?? -16} onChange={(e) => set("loudness_target_lufs", Number(e.target.value))} className="!w-28" /></Field>}
+            {loud && <Toggle checked={s.peak_limiter ?? false} onChange={(v) => set("peak_limiter", v)} label="Gently limit peaks to reach the target" hint="Softens only the few peaks that would pass −1 dBFS (never by more than 6 dB), so the voice can be louder without clipping." />}
+            <Toggle checked={s.single_take_phrases ?? false} onChange={(v) => set("single_take_phrases", v)} label="Speak each phrase in one take" hint="For phrases that hold several related sentences. Smoother flow; changing it marks audio as needing an update." />
             <Toggle checked={s.include_segment_files} onChange={(v) => set("include_segment_files", v)} label="Include one audio file per phrase" hint="Adds segments/<id>.wav. Optional; the combined narration file is what the video uses." />
           </div>
           <div className="mt-4 flex items-center gap-3"><Button variant="primary" disabled={!dirty || !idOk} busy={saveSettings.isPending} onClick={() => saveSettings.mutate()}>Save settings</Button>{dirty && <span className="text-xs text-warn">Unsaved</span>}</div>

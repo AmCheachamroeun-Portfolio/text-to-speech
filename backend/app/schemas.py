@@ -209,7 +209,7 @@ class PronunciationHint(Base):
 
 
 class Phrase(Base):
-    """One narration phrase = one spoken sentence = one caption = one exported segment.
+    """One narration phrase = one caption = one exported segment (a sentence, or a block of related sentences).
 
     ``text`` is the original script. ``engine_text`` (when set) is passed to the voice engine verbatim instead of the
     pronunciation-processed ``text``. ``caption_text`` (when set) is what the video shows. The fields from
@@ -282,6 +282,12 @@ class NarrationSettings(Base):
     audio_format: Literal["wav", "mp3"] = "wav"
     mp3_bitrate_kbps: int = Field(192, ge=64, le=320)
     include_segment_files: bool = False
+    # Speak each phrase in ONE take instead of one take per sentence (natural flow across a block of sentences).
+    # It changes the audio, so it is part of the phrase hash, but only when on: older audio keeps its hash.
+    single_take_phrases: bool = False
+    # With a loudness target: let the gain pass the peak ceiling and gently limit the few peaks that would exceed it.
+    # Off = one plain gain that stops at the ceiling. Only the assembled file changes, never the generated clips.
+    peak_limiter: bool = False
 
 
 class Project(Base):

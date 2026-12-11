@@ -1,4 +1,37 @@
-# PROGRESS — Phase 6.1: two speech engines and a lightweight (Lite) installation
+# PROGRESS — Production Narration 001: CSR vs SSR (2026-12-10)
+
+Status: **approved by the user and exported.** Package: `exports/csr-vs-ssr.zip`. Video production not started. Nothing is
+committed or pushed.
+
+| Item | Result |
+| --- | --- |
+| Project | `Client-Side Rendering vs Server-Side Rendering` (`proj-7d3d300a1270`), export id `csr-vs-ssr` |
+| Voice | VoxCPM2, personal voice profile, high-fidelity cloning, no pronunciation changes |
+| Narration | 217.78 s, 25 blocks, 25 captions, 6 scene ids, 24 pauses, 48 kHz 24-bit mono |
+| Level | -16.8 LUFS, true peak -0.9 dBFS (target -16, limiter at -1 dBFS, 6 dB at most) |
+| Package | `timing.json`, `captions.srt`, `captions.vtt`, `script.txt`, `narration.wav` (top level, schema 1.0.0) |
+| ZIP SHA-256 | `c0c03f6bf37e70b3df040eb3e71d3364752475f6d19402f753e9931fb5158aec` |
+| Audio SHA-256 | `1474ee700e9485a9a8e88b017ef945d2356b5d756c6f6447424af9833b3efee6` (same bytes as the approved preview) |
+
+Verified: schema; declared and measured duration; checksum; segment times against sample positions; SRT/VTT against
+`timing.json`; script coverage; NFC; no private data or macOS metadata; the 25 approved clips unchanged. Tech Video Studio's
+own importer (commit `aeeffa7`, run in a scratch copy on Linux) passed a dry run and a real import and rejected a tampered
+copy; its 94 narration tests passed. Tech Video Studio was not modified.
+
+Code added for this production (uncommitted): opt-in `single_take_phrases` and `peak_limiter`; 210 backend tests pass
+(12 opt-in skipped), 55 frontend tests, lint and types clean.
+
+- [ ] Import into Tech Video Studio when video production starts. It is a cloned voice, so use the git-ignored folder:
+  `npm run narration:import -- <path>/exports/csr-vs-ssr.zip --out public/private`
+
+Known limits: one caption per block (no timing inside a block, no word timing); the reference recording's faint background
+noise is audible at the higher level and drops out in the inserted pauses (the user approved the result).
+
+Guidelines: [docs/narration-guidelines.md](docs/narration-guidelines.md).
+
+---
+
+# Earlier: Phase 6.1: two speech engines and a lightweight (Lite) installation
 
 Canonical rules for agents are in [AGENTS.md](AGENTS.md). Last updated 2026-12-10. Nothing is committed or pushed.
 

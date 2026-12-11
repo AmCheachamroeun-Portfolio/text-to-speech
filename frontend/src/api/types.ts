@@ -114,7 +114,7 @@ export type NarrationLanguage = "km" | "en" | "mixed";
 export interface NarrationSettings {
   language: NarrationLanguage; export_id: string; phrase_pause_ms: number; lead_silence_ms: number; trail_silence_ms: number;
   loudness_target_lufs: number | null; bit_depth: 16 | 24; audio_format: "wav" | "mp3"; mp3_bitrate_kbps: number;
-  include_segment_files: boolean;
+  include_segment_files: boolean; single_take_phrases?: boolean; peak_limiter?: boolean;
 }
 export interface Project {
   /** Absent on data from before engines were selectable, which means VoxCPM2. */
