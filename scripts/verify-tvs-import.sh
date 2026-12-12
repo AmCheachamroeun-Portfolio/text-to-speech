@@ -11,7 +11,7 @@ TVS="${1:-}"; PKG="${2:-}"
 [ -n "$TVS" ] || die "Usage: ./scripts/verify-tvs-import.sh <path-to-tech-video-studio> [package-folder-or-zip]"
 [ -f "$TVS/package.json" ] || die "$TVS does not look like Tech Video Studio (no package.json)."
 [ -d "$TVS/node_modules" ] || die "Run 'npm install' inside $TVS first."
-need npm "Install Node.js (brew install node)."
+need npm "Install Node.js ($(install_hint node))."
 if [ -z "$PKG" ]; then
   PKG="$(ls -1dt "$ROOT"/exports/* 2>/dev/null | head -n 1 || true)"
   [ -n "$PKG" ] || die "No export found in $ROOT/exports. Export a narration from Batch Studio first."

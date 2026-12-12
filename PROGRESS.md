@@ -1,3 +1,30 @@
+# Windows support for start.sh (2026-12-12)
+
+`./start.sh` and `scripts/*.sh` now run on Windows 10/11 in Git Bash as well as on macOS. `start.cmd` launches them
+from PowerShell, cmd or Explorer. Every Windows branch is guarded by `IS_WINDOWS` in `scripts/_common.sh`; the macOS
+paths are unchanged.
+
+- `_common.sh`: venv paths via `$VENV_BIN`/`$PY`/`$RUFF` (`.venv/Scripts/*.exe` on Windows). `find_python` skips the
+  Microsoft Store placeholder and falls back to the `py` launcher (3.12 → 3.10). `install_hint` gives winget or brew
+  commands. On Windows, `kill_tree` follows Git Bash's parent links and force-ends each Windows process tree (the venv
+  `python.exe` is a launcher with the real interpreter as its child). `load_env` strips CR, because a CRLF `.env` had
+  turned the port into `8000\r` and broken the readiness and "already running" checks. `PYTHONUTF8=1` on Windows.
+- `start.sh`: `port_owner` uses netstat/tasklist, the browser opens via `cmd start`, and missing tools offer winget.
+- `install-ai-runtime.sh`: with an NVIDIA driver on Windows it installs the CUDA build of PyTorch first (default
+  `whl/cu126`, override with `VCS_TORCH_INDEX`). **Not run yet.** The `--full` install has not been tried on Windows.
+- `.gitattributes`: `*.sh` stays LF. `contracts/**` is `-text`, because autocrlf had rewritten the TVS schema to CRLF
+  on Windows checkouts and changed its exported SHA-256. The schema was restored from git, not edited.
+- Tests: the fake-ffmpeg test uses a `.bat` on Windows, the symlink test skips when symlinks are not allowed, and the
+  Lite subprocess test passes `SYSTEMROOT`.
+- Verified on Windows 11 with Git Bash, Python 3.12.10 and Node 20.19: `--setup`, `--check`, Lite start, the
+  "already running" and busy-port messages, and stop via TERM (port released, no server process left). ruff clean.
+  pytest: 228 passed, 20 skipped. tsc, eslint and build pass.
+- **Not verified:** vitest cannot start on Node 20. jsdom 31 needs Node ≥ 22, so install Node 22+/24 LTS to run it
+  (this is not Windows-specific; the scripts still accept Node 18). Also unverified: a real Ctrl+C in a Git Bash
+  window, double-clicking `start.cmd`, `--dev` on Windows, `--full` and VoxCPM2 on CUDA, and macOS after this change.
+
+---
+
 # Episode 04 — Database Indexing narration preparation (2026-12-12)
 
 [Database Indexing Explained](http://localhost:8000/batch/database-indexing) is saved in Batch Studio as

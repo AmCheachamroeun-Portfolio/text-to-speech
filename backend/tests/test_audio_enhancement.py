@@ -63,8 +63,12 @@ def test_missing_dependencies_and_processing_errors(tmp_path: Path, monkeypatch:
         with pytest.raises(ToolMissing, match="ffmpeg"):
             ae.enhance(x, 48000, AudioEnhancement(preset="gentle"))
     with monkeypatch.context() as m:
-        bogus = tmp_path / "ffmpeg"
-        bogus.write_text("#!/bin/sh\nexit 1\n")
+        if os.name == "nt":   # Windows cannot run a shell script; a batch file fails the same way
+            bogus = tmp_path / "ffmpeg.bat"
+            bogus.write_text("@exit /b 1\n")
+        else:
+            bogus = tmp_path / "ffmpeg"
+            bogus.write_text("#!/bin/sh\nexit 1\n")
         bogus.chmod(0o700)
         m.setenv("FFMPEG_BIN", str(bogus))
         with pytest.raises(InvalidAudio, match="FFmpeg could not process"):

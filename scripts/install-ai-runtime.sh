@@ -3,6 +3,13 @@
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 require_venv
 say "Installing the VoxCPM runtime (this can take several minutes)"
+# PyTorch from PyPI is CPU-only on Windows. With an NVIDIA driver present, install the CUDA build first; voxcpm then
+# keeps it. VCS_TORCH_INDEX picks another build (for example .../whl/cu128 for the newest GPUs, or .../whl/cpu).
+if [ "$IS_WINDOWS" = 1 ] && { [ -n "${VCS_TORCH_INDEX:-}" ] || command -v nvidia-smi >/dev/null 2>&1; }; then
+  TORCH_INDEX="${VCS_TORCH_INDEX:-https://download.pytorch.org/whl/cu126}"
+  say "Installing PyTorch from $TORCH_INDEX"
+  "$PY" -m pip install torch torchaudio --index-url "$TORCH_INDEX"
+fi
 "$PY" -m pip install -r "$BACKEND/requirements-ai.txt"
 say "Checking the install"
 "$PY" - <<'PYEOF'

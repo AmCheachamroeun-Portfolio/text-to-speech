@@ -663,6 +663,8 @@ def test_app_runs_edge_with_pytorch_and_voxcpm_impossible_to_import(tmp_path: Pa
     ''')
     backend = Path(__file__).resolve().parents[1]
     env = {"PATH": __import__("os").environ["PATH"], "PYTHONPATH": str(backend), "VCS_ROOT": str(tmp_path)}
+    if "SYSTEMROOT" in __import__("os").environ:  # Windows networking (asyncio) cannot start without it
+        env["SYSTEMROOT"] = __import__("os").environ["SYSTEMROOT"]
     run = subprocess.run([sys.executable, "-c", script, str(tmp_path)], cwd=backend, env=env, capture_output=True,
                          text=True, timeout=180)
     assert run.returncode == 0 and "OK" in run.stdout, run.stderr[-3000:]

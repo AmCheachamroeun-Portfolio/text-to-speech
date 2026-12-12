@@ -12,6 +12,7 @@
 # The app is ONE server process (FastAPI). It serves the web interface and, when VoxCPM2 is installed, runs that
 # model in-process, so there is no separate AI server to start. This script reuses scripts/*.sh and adds checks, readiness waits,
 # a browser launch and a clean Ctrl+C shutdown. Compatible with the bash 3.2 that ships with macOS.
+# On Windows it runs in Git Bash (start.cmd opens it from PowerShell, cmd or Explorer).
 
 source "$(dirname "${BASH_SOURCE[0]}")/scripts/_common.sh"
 
@@ -93,12 +94,22 @@ for fam, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
 sys.exit(1)
 PYEOF
 }
-port_owner() { lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $1 " (pid " $2 ")"; exit}'; }
+port_owner() {
+  local who="" pid
+  if [ "$IS_WINDOWS" = 1 ]; then   # no lsof on Windows: netstat gives the PID, tasklist the program name
+    pid="$(netstat -ano -p TCP 2>/dev/null | tr -d '\r' | awk -v p=":$1" '$4 == "LISTENING" && substr($2, length($2) - length(p) + 1) == p {print $5; exit}')"
+    [ -n "$pid" ] && who="$(tasklist //FI "PID eq $pid" //FO CSV //NH 2>/dev/null | tr -d '\r' | awk -F'","' 'NR==1 {sub(/^"/, "", $1); print $1 " (pid " '"$pid"' ")"}')"
+  else
+    who="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $1 " (pid " $2 ")"; exit}')"
+  fi
+  echo "${who:-another program}"
+}
 is_our_app() { curl -fsS -m 2 "http://127.0.0.1:$1/api/health" 2>/dev/null | grep -q '"settings_problem"'; }
 
 open_browser() {
   [ "$OPEN_BROWSER" = 1 ] || return 0
-  if command -v open >/dev/null 2>&1; then open "$1" >/dev/null 2>&1 || true
+  if [ "$IS_WINDOWS" = 1 ]; then cmd //c start "" "$1" >/dev/null 2>&1 || echo "  Open this address in your browser: $1"
+  elif command -v open >/dev/null 2>&1; then open "$1" >/dev/null 2>&1 || true
   elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1 || true
   else echo "  Open this address in your browser: $1"; fi
 }
@@ -140,7 +151,22 @@ write_stamps() {
   hash_file "$FRONTEND/package-lock.json" > "$FRONTEND/node_modules/.vcs-lock.sha"
 }
 
-# ------------------------------------------------------------------ system tools (offers Homebrew, never forces it)
+# ------------------------------------------------------------------ system tools (offers Homebrew or winget, never forces it)
+ensure_windows_tools() {   # $1 = missing tool names (python node ffmpeg). winget is the Windows counterpart of Homebrew.
+  local t
+  echo "    Install commands:"
+  for t in $1; do echo "      $(install_hint "$t")"; done
+  echo "    (Python 3.10, 3.11 or 3.12 is required, next to any newer Python you have; Node 18 or newer.)"
+  if command -v winget >/dev/null 2>&1 && ask "Run these winget commands now?"; then
+    for t in $1; do
+      # shellcheck disable=SC2046
+      winget install --accept-source-agreements --accept-package-agreements $(install_hint "$t" | cut -d' ' -f3-) || true
+    done
+  fi
+  echo "    Then close this terminal, open a new Git Bash (so it sees the new programs) and run ./start.sh again."
+  return 1
+}
+
 ensure_system_tools() {
   local missing="" tries=0
   while [ "$tries" -lt 2 ]; do
@@ -150,6 +176,7 @@ ensure_system_tools() {
     ffmpeg_ok || missing="$missing ffmpeg"
     if [ -z "$missing" ]; then ok "Python $("$(find_python)" -c 'import platform; print(platform.python_version())'), Node $(node -v), FFmpeg $(ffmpeg -version | head -1 | cut -d' ' -f3)"; return 0; fi
     bad "Missing or too old:$missing"
+    [ "$IS_WINDOWS" = 1 ] && { ensure_windows_tools "${missing/python@3.12/python}"; return 1; }
     if command -v brew >/dev/null 2>&1 && [ "$tries" -eq 0 ]; then
       if ask "Install with Homebrew (brew install$missing)?"; then
         # shellcheck disable=SC2086
@@ -167,7 +194,7 @@ ensure_system_tools() {
 # ------------------------------------------------------------------ setup (reuses scripts/setup.sh and install-ai-runtime.sh)
 ensure_dependencies() {
   local tools_missing=0        # a Lite setup skips the test tools; a later non-Lite --setup adds them
-  if [ "$MODE" = setup ] && [ "$ENGINES" != lite ] && [ ! -x "$VENV/bin/ruff" ]; then tools_missing=1; fi
+  if [ "$MODE" = setup ] && [ "$ENGINES" != lite ] && [ ! -x "$RUFF" ]; then tools_missing=1; fi
   if [ "$tools_missing" = 0 ] && backend_deps_ok && frontend_deps_ok; then
     ok "Python environment and packages are installed"
   else
@@ -203,7 +230,8 @@ ensure_frontend_build() {
 do_check() {
   local fail=0
   echo "System"
-  if [ "$(uname -s)" = "Darwin" ]; then ok "macOS $(sw_vers -productVersion 2>/dev/null) ($(uname -m))"; else note "$(uname -s) $(uname -m) (macOS is the primary platform)"; fi
+  if [ "$(uname -s)" = "Darwin" ]; then ok "macOS $(sw_vers -productVersion 2>/dev/null) ($(uname -m))"
+  elif [ "$IS_WINDOWS" = 1 ]; then ok "Windows ($(uname -s), $(uname -m)), via Git Bash"; else note "$(uname -s) $(uname -m) (macOS is the primary platform)"; fi
   local pb; if pb="$(find_python 2>/dev/null)"; then ok "Python: $("$pb" --version 2>&1)"; else bad "Python 3.10-3.12 not found"; fail=1; fi
   if node_ok; then ok "Node $(node -v), npm $(npm -v)"; else bad "Node 18+ / npm not found"; fail=1; fi
   if ffmpeg_ok; then ok "FFmpeg $(ffmpeg -version | head -1 | cut -d' ' -f3)"; else bad "FFmpeg / FFprobe not found"; fail=1; fi

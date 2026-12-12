@@ -2,9 +2,9 @@
 # Runs every automated check: lint, types, unit/API tests, frontend tests and the production build.
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 require_venv
-[ -x "$VENV/bin/ruff" ] || die "The test tools are not installed (a Lite setup skips them). Run ./start.sh --setup first."
+[ -x "$RUFF" ] || die "The test tools are not installed (a Lite setup skips them). Run ./start.sh --setup first."
 unset VCS_MODE                      # tests choose their own mode
-say "Backend: ruff";   (cd "$BACKEND" && "$VENV/bin/ruff" check app tests)
+say "Backend: ruff";   (cd "$BACKEND" && "$RUFF" check app tests)
 say "Backend: pytest"; (cd "$BACKEND" && "$PY" -m pytest)
 say "Frontend: tsc";   (cd "$FRONTEND" && npx tsc --noEmit)
 say "Frontend: eslint";(cd "$FRONTEND" && npm run lint)

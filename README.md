@@ -65,6 +65,33 @@ used by something else, it tells you what and stops, and never kills another pro
   download). The app refuses to download or generate when free space is below the limit in Settings (default 10 GB).
 * Memory: see [Hardware requirements](#hardware-requirements).
 
+## Quick start (Windows)
+
+The same `start.sh` runs on Windows 10/11 inside **Git Bash** (comes with [Git for Windows](https://git-scm.com/download/win)).
+Every option above works the same way.
+
+* From **Git Bash**: `./start.sh --full` (or `--lite`, `--check`, ...).
+* From **PowerShell** or **Command Prompt**: `.\start.cmd --full`. Double-clicking `start.cmd` in Explorer works too.
+  `start.cmd` only finds Git Bash and runs `start.sh` with your options.
+
+What you need: **Python 3.10, 3.11 or 3.12** (it can sit next to a newer Python; the script finds it through the `py`
+launcher), **Node 18+** and **FFmpeg**. If any are missing, the script prints the `winget` commands and offers to run them:
+
+```powershell
+winget install -e --id Python.Python.3.12
+winget install -e --id OpenJS.NodeJS.LTS
+winget install -e --id Gyan.FFmpeg
+```
+
+Open a new Git Bash window after installing, so it sees the new programs. Windows specifics:
+
+* With an NVIDIA GPU, `--full` installs the CUDA build of PyTorch (the normal Windows build is CPU-only). Set
+  `VCS_TORCH_INDEX` to pick another build, for example `https://download.pytorch.org/whl/cu128` for the newest GPUs.
+* **Ctrl+C** stops the server completely, but Windows cannot ask a console program to close politely, so the server is
+  stopped at once rather than after its 3-second graceful shutdown. A generation still running is lost, but finished
+  clips are kept: each clip is written and verified before it replaces older audio.
+* WSL (Ubuntu on Windows) works as well, as a Linux machine.
+
 ## Download the model
 
 *Only for VoxCPM2. Edge TTS needs no model.* The speech model is **not** downloaded by `./start.sh --setup`. After the app opens:
@@ -166,7 +193,9 @@ More in [docs/known-limitations.md](docs/known-limitations.md).
 | Problem | What to do |
 | --- | --- |
 | `./start.sh: Permission denied` | Run `chmod +x start.sh scripts/*.sh` once |
-| Python, Node or FFmpeg missing | Let `./start.sh` install them with Homebrew, or run `brew install python@3.12 node ffmpeg` |
+| Python, Node or FFmpeg missing | Let `./start.sh` install them with Homebrew, or run `brew install python@3.12 node ffmpeg` (Windows: the `winget` commands in [Quick start (Windows)](#quick-start-windows)) |
+| Windows: "Python 3.10-3.12 not found" although Python is installed | Your Python is newer (3.13+). Install 3.12 next to it: `winget install -e --id Python.Python.3.12`, then open a new Git Bash |
+| Windows: `start.cmd` says Git Bash was not found | Install Git for Windows: `winget install -e --id Git.Git` |
 | "Port 8000 is in use" | The script shows which program holds it and does not touch it. Quit that program, or set `VCS_PORT=8001` in `.env` |
 | The page opens but shows "Cannot reach the backend" | The server stopped. Run `./start.sh` again and read `storage/logs/app.log` |
 | Models page says the runtime is not installed | Run `./start.sh --full` and answer `y` to the AI runtime step |

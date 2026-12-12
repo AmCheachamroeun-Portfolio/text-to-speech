@@ -92,6 +92,11 @@ backend/.venv/bin/python backend/tests/ui_harness.py /tmp/data 8011   # app with
 ./scripts/verify-edge-tts.sh      # REAL Edge generation (needs internet)
 ```
 
+macOS is the primary platform; Windows runs the same scripts in Git Bash (`start.cmd` launches it). There the
+environment is `backend/.venv/Scripts/python.exe`: in scripts use `$PY`, `$RUFF` and `$VENV_BIN` from `_common.sh`,
+never a hard-coded `.venv/bin`. Windows-only branches are guarded by `IS_WINDOWS`. Keep `*.sh` LF and `contracts/**`
+byte-exact (`.gitattributes`). Tests must not assume POSIX shells, symlinks or a minimal child environment.
+
 ## Conventions
 
 * Python: type hints everywhere, ruff clean (line length 140), errors are `AppError` subclasses with an actionable `hint`.

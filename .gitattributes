@@ -1,0 +1,5 @@
+# Shell scripts must keep LF endings on every system (bash in WSL or Linux fails on CRLF); Windows launchers keep CRLF.
+*.sh  text eol=lf
+*.cmd text eol=crlf
+# The Tech Video Studio contract must stay byte-identical (its SHA-256 is checked and exported): never convert endings.
+contracts/** -text

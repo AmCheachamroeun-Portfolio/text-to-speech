@@ -38,7 +38,10 @@ def test_safe_join_blocks_symlink_escape(tmp_path: Path):
     outside.mkdir()
     root = tmp_path / "root"
     root.mkdir()
-    (root / "link").symlink_to(outside)
+    try:
+        (root / "link").symlink_to(outside)
+    except OSError:  # Windows allows symlinks only with Developer Mode or administrator rights
+        pytest.skip("this system does not allow creating symlinks")
     with pytest.raises(UnsafePath):
         safe_join(root, "link", "secret.txt")
 

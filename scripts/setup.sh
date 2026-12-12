@@ -5,14 +5,14 @@
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 say "Checking tools"
-PYBIN="$(find_python)" || die "Python 3.10, 3.11 or 3.12 is required. On macOS: brew install python@3.12"
-need node "Install Node 18 or newer: brew install node"
-need npm  "Install Node 18 or newer: brew install node"
-need ffmpeg "Install FFmpeg: brew install ffmpeg"
-need ffprobe "Install FFmpeg: brew install ffmpeg"
+PYBIN="$(find_python)" || die "Python 3.10, 3.11 or 3.12 is required: $(install_hint python)"
+need node "Install Node 18 or newer: $(install_hint node)"
+need npm  "Install Node 18 or newer: $(install_hint node)"
+need ffmpeg "Install FFmpeg: $(install_hint ffmpeg)"
+need ffprobe "Install FFmpeg: $(install_hint ffmpeg)"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 18 ] || die "Node 18 or newer is required (found $(node -v))."
-echo "python: $($PYBIN --version)   node: $(node -v)   ffmpeg: $(ffmpeg -version | head -1 | cut -d' ' -f3)"
+echo "python: $("$PYBIN" --version)   node: $(node -v)   ffmpeg: $(ffmpeg -version | head -1 | cut -d' ' -f3)"
 
 say "Backend environment"
 if [ -x "$PY" ] && ! "$PY" -m pip --version >/dev/null 2>&1; then
