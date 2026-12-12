@@ -160,7 +160,7 @@ class ProfileService:
         if make_active or profile.active_reference_id is None:
             profile.active_reference_id = take.id
         self._save(profile)
-        return profile, reference_warnings(processed, info.duration_s, bool(transcript.strip()))
+        return profile, reference_warnings(processed, info.duration_s)
 
     def delete_reference(self, profile_id: str, reference_id: str) -> VoiceProfile:
         p = self.get(profile_id)
@@ -244,25 +244,25 @@ class ProfileService:
                 new.active_reference_id = kept[0].id if kept else None
             return self._save(new)
 
-    def require_usable(self, profile_id: str, *, need_transcript: bool) -> tuple[VoiceProfile, ReferenceTake, Path]:
+    def require_usable(self, profile_id: str, *, reference_id: str | None = None) -> tuple[VoiceProfile, ReferenceTake, Path]:
         p = self.get(profile_id)
         if not p.consent_confirmed:
             raise Conflict("Rights to this voice have not been confirmed.",
                            hint="Open the profile and confirm that you own the voice or have permission to use it.")
-        take = self.take(p)
+        take = self.take(p, reference_id)
         if take is None:
+            if reference_id is not None:
+                raise ValidationFailed("That reference recording is not part of the profile.",
+                                       hint="Choose a recording in this voice profile.")
             raise ValidationFailed("This profile has no reference recording.", hint="Add a recording in Voice Profiles.")
         path = safe_join(self.dir(p.id), "references", take.filename)
         if not path.exists():
             raise NotFound("The reference audio file is missing from the profile folder.",
                            hint="Re-upload the recording to this profile.")
-        if need_transcript and not take.transcript.strip():
-            raise ValidationFailed("High-fidelity cloning needs the exact transcript of the reference recording.",
-                                   hint="Add the transcript to the reference, or switch to reference-only cloning.")
         return p, take, path
 
 
-def reference_warnings(path: Path, duration_s: float, has_transcript: bool) -> list[str]:
+def reference_warnings(path: Path, duration_s: float) -> list[str]:
     """Advisory checks. The official docs call 5–30 s of clean speech practical for cloning."""
     warns: list[str] = []
     if duration_s < 3:
@@ -280,8 +280,6 @@ def reference_warnings(path: Path, duration_s: float, has_transcript: bool) -> l
             warns.append("The recording is very quiet. Normalise it or record closer to the microphone.")
     except Exception:  # noqa: BLE001 - advisory only
         pass
-    if not has_transcript:
-        warns.append("No transcript yet. Add one to enable high-fidelity cloning.")
     return warns
 
 

@@ -46,7 +46,7 @@ def test_tts_creates_audio_segments_and_measured_subtitles(client: TestClient, e
 
 def test_standard_mode_sends_no_reference_and_is_not_labelled_cloning(client: TestClient, engine: FakeEngine):
     _generate(client, "Hello there.", mode="standard")
-    assert engine.calls and all(c.reference_wav is None and c.prompt_wav is None for c in engine.calls)
+    assert engine.calls and all(c.reference_wav is None for c in engine.calls)
 
 
 def test_voice_design_prefix_is_native_parenthesis(client: TestClient, engine: FakeEngine):

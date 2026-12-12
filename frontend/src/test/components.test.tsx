@@ -19,6 +19,11 @@ describe("ParamsPanel", () => {
   it("offers all four generation modes", () => {
     expect(MODES.map((m) => m.id)).toEqual(["standard", "voice_design", "clone", "clone_hifi"]);
   });
+  it("shows isolated reference cloning for the saved clone mode", () => {
+    render(<ParamsPanel params={defaultParams({ mode: "clone_hifi" })} onChange={vi.fn()} profiles={[]} />);
+    expect(screen.getByRole("combobox", { name: "Voice mode" })).toHaveDisplayValue("Reference cloning");
+    expect(screen.queryByRole("textbox", { name: /style instruction/i })).not.toBeInTheDocument();
+  });
   it("reports changes", async () => {
     const onChange = vi.fn();
     render(<ParamsPanel params={defaultParams()} onChange={onChange} profiles={[]} />);

@@ -38,7 +38,7 @@
 * No word-level timing. Subtitles are per segment (measured) or estimated; both are labelled.
 * Without a reference voice each segment can have a different voice; "voice lock" is an experimental workaround, not an
   official feature.
-* High-fidelity cloning ignores style instructions (model behaviour).
+* Reference cloning uses the recording with no style instruction. Voice similarity and spoken content require listening review.
 * The model is large: on 8 GB Macs it may not fit; MPS runs in float32 and needs more memory.
 
 **Not implemented**

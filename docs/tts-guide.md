@@ -9,8 +9,8 @@ model settings below apply to **VoxCPM2** only.
 2. **Pick a voice mode** (right side):
    * *Standard voice* — no reference; the model chooses a voice, different each time.
    * *Voice design* — describe a voice in words. Experimental behaviour of the model; results vary.
-   * *Controllable cloning* / *High-fidelity cloning* — need a saved voice profile (see the cloning guide).
-3. **Optional style instruction** — e.g. "slower, warm". It is a hint, not a guarantee, and is ignored in high-fidelity cloning.
+   * *Controllable cloning* / *Reference cloning* — need a saved voice profile (see the cloning guide).
+3. **Optional style instruction** — e.g. "slower, warm". Use Controllable cloning to send a style instruction with a reference.
 4. **Generate speech.** A job appears in the tray (bottom right). When done you get a waveform, download buttons for
    WAV/MP3 and SRT/VTT/JSON subtitles, an *Export package* button and a timing badge.
 

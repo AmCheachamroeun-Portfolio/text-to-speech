@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import io
-import json
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 
+import numpy as np
 from fastapi.testclient import TestClient
+
+from app.services.engine import SynthRequest, VoxCPMEngine
 
 from .conftest import FakeEngine, wait_job, write_tone
 
@@ -61,23 +64,68 @@ def test_clone_modes_use_the_right_inputs(client: TestClient, engine: FakeEngine
                                                                               "style_instruction": "slow and warm"}})
     wait_job(client, r.json()["job"]["id"])
     first = engine.calls[-1]
-    assert first.reference_wav is not None and first.prompt_wav is None
+    assert first.reference_wav is not None
     assert first.text.startswith("(slow and warm)")
 
-    # hi-fi cloning: prompt audio + exact transcript, style prefix is NOT applied
+    # The legacy mode ID still works with the same reference, without a style prefix.
     r = client.post("/api/tts", json={"text": "Hello there friend.", "params": {"mode": "clone_hifi", "profile_id": pid,
                                                                               "style_instruction": "slow and warm"}})
     wait_job(client, r.json()["job"]["id"])
     hifi = engine.calls[-1]
-    assert hifi.prompt_wav is not None and hifi.prompt_text == "This is exactly what is said in the recording."
-    assert not hifi.text.startswith("(")
+    assert hifi.reference_wav == first.reference_wav
+    assert hifi.text == "Hello there friend."
 
 
-def test_hifi_requires_transcript(client: TestClient, tmp_path: Path):
+def test_saved_clone_mode_works_without_transcript(client: TestClient, tmp_path: Path):
     pid = _profile(client).json()["id"]
     _add_ref(client, pid, tmp_path, transcript="")
     r = client.post("/api/tts", json={"text": "Hello there friend.", "params": {"mode": "clone_hifi", "profile_id": pid}})
-    assert r.status_code in (400, 422) and "transcript" in json.dumps(r.json()).lower()
+    assert r.status_code == 200, r.text
+    assert wait_job(client, r.json()["job"]["id"])["status"] == "completed"
+
+
+def test_saved_clone_mode_isolates_each_narration_phrase(client: TestClient, engine: FakeEngine, tmp_path: Path) -> None:
+    pid = _profile(client).json()["id"]
+    take = _add_ref(client, pid, tmp_path, transcript="This speech belongs only to the reference.")["active_reference"]
+    project = client.post("/api/projects", json={"name": "Narration", "kind": "narration"}).json()
+    url = f"/api/narration/projects/{project['id']}"
+    params = {**project["params"], "mode": "clone_hifi", "profile_id": pid, "reference_id": take["id"]}
+    assert client.patch(f"/api/projects/{project['id']}", json={"params": params, "default_profile_id": pid}).status_code == 200
+    assert client.put(f"{url}/settings", json={**project["narration"], "single_take_phrases": True}).status_code == 200
+    paragraphs = ["First target. The API responds.", "Second target."]
+    r = client.put(f"{url}/structure", json={"scenes": [
+        {"title": "Script", "phrases": [{"text": t} for t in paragraphs]}
+    ]})
+    assert r.status_code == 200, r.text
+    r = client.post(f"{url}/generate", json={})
+    assert wait_job(client, r.json()["id"])["status"] == "completed"
+    assert [req.text for req in engine.calls] == ["First target. The A P I responds.", "Second target."]
+    assert [req.reference_wav.name for req in engine.calls if req.reference_wav] == [take["filename"]] * 2
+    result = client.get(f"/api/projects/{project['id']}").json()
+    phrases = result["scenes"][0]["phrases"]
+    assert [p["text"] for p in phrases] == paragraphs
+    assert [p["voice_settings"]["conditioning"] for p in phrases] == ["isolated_reference"] * 2
+
+
+def test_voxcpm_adapter_passes_only_isolated_reference_and_returns_each_waveform(tmp_path: Path) -> None:
+    calls: list[dict[str, object]] = []
+    waves: Sequence[Sequence[float]] = [[0.1, 0.2, 0.3], [0.4, 0.5]]
+
+    class RecordingModel:
+        def generate(self, **kwargs: object) -> np.ndarray:
+            calls.append(kwargs)
+            return np.asarray(waves[len(calls) - 1], dtype=np.float32)
+
+    runtime = VoxCPMEngine()
+    runtime._model = RecordingModel()  # noqa: SLF001
+    reference = tmp_path / "reference.wav"
+    targets = ["First target.", "Second target."]
+    for target, expected in zip(targets, waves, strict=True):
+        waveform, _ = runtime.synthesize(SynthRequest(text=target, reference_wav=reference))
+        np.testing.assert_allclose(waveform, expected)
+    assert [call["text"] for call in calls] == targets
+    assert [call["reference_wav_path"] for call in calls] == [str(reference)] * 2
+    assert all(not {"prompt_wav_path", "prompt_text", "prompt_cache"}.intersection(call) for call in calls)
 
 
 def test_cloning_without_reference_is_refused(client: TestClient):

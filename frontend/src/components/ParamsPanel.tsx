@@ -1,11 +1,11 @@
 import type { GenerationMode, GenerationParams, VoiceProfile } from "@/api/types";
-import { Notice, Select, Slider, TextInput, Toggle } from "./ui";
+import { Select, Slider, TextInput, Toggle } from "./ui";
 
 export const MODES: { id: GenerationMode; label: string; help: string }[] = [
   { id: "standard", label: "Standard voice", help: "No reference. VoxCPM2 picks a voice each time, so it will differ between runs." },
   { id: "voice_design", label: "Voice design", help: "Describe the voice in words, e.g. “warm middle-aged woman, calm”. Native VoxCPM2 feature; results vary." },
   { id: "clone", label: "Controllable cloning", help: "Uses your reference recording for the timbre. Style instructions still work." },
-  { id: "clone_hifi", label: "High-fidelity cloning", help: "Continues from your reference and its exact transcript for the closest match. Style instructions are ignored." },
+  { id: "clone_hifi", label: "Reference cloning", help: "Uses your recording to match the voice. The model speaks from the script using the reference voice without a style instruction." },
 ];
 
 export function defaultParams(partial?: Partial<GenerationParams>): GenerationParams {
@@ -52,11 +52,8 @@ export function ParamsPanel({ params, onChange, profiles, checkpoints = [], show
           </Select>
           {profile && profile.references.length > 1 && (
             <Select aria-label="Reference recording" value={params.reference_id ?? profile.active_reference_id ?? ""} onChange={(e) => set("reference_id", e.target.value)}>
-              {profile.references.map((r, i) => <option key={r.id} value={r.id}>Recording {i + 1} · {r.duration_s.toFixed(1)} s{r.transcript ? "" : " · no transcript"}</option>)}
+              {profile.references.map((r, i) => <option key={r.id} value={r.id}>{r.source_name || `Recording ${i + 1}`} · {r.duration_s.toFixed(1)} s</option>)}
             </Select>
-          )}
-          {params.mode === "clone_hifi" && profile && !profile.has_transcript && (
-            <Notice tone="warn" title="This profile has no transcript">High-fidelity cloning needs the exact words spoken in the reference. Add it in Voice Profiles.</Notice>
           )}
         </div>
       )}

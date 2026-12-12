@@ -7,7 +7,7 @@
 * **Speaking:** your normal voice at normal speed, with natural expression. Read a real paragraph rather than a list.
   Do not whisper, shout or perform a character unless that is the voice you want back.
 * **Content:** full sentences in the **language you will generate**. Avoid long silences, coughs and background music.
-* **Transcript:** type exactly what you said, including numbers as spoken. A wrong transcript hurts high-fidelity results.
+* **Transcript:** optional record of what was said. Studio uses the reference recording for voice matching.
 * **Format:** any common format works; the app converts the file for the model and keeps your original untouched.
 * **Browser recording:** browsers record in their own format (typically WebM/Opus in Chrome, MP4/AAC in Safari); both are accepted and converted. If the
   browser cannot record, record with Voice Memos and upload the file.

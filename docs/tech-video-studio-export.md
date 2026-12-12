@@ -73,6 +73,9 @@ Before success is shown the package is checked, and the results are listed in th
 If any check fails the folder and ZIP are deleted and the errors are shown. **Check without exporting** runs the checks that
 need no files.
 
+These checks validate the package and its measured timing. Listen to each suspect take and the complete Timeline
+preview to verify that the actual speech follows the script and captions before exporting.
+
 ## Importing into Tech Video Studio
 
 After a successful export the app shows the exact command. From the Tech Video Studio folder:

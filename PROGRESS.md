@@ -1,3 +1,181 @@
+# Episode 04 — Database Indexing narration preparation (2026-12-12)
+
+[Database Indexing Explained](http://localhost:8000/batch/database-indexing) is saved in Batch Studio as
+`database-indexing`. The approved Khmer and English script is preserved across 32 pending blocks. Related paragraphs
+share a take where appropriate, with 180–370 ms overrides within scenes and the saved 600 ms scene pause.
+
+| Scene ID | Blocks |
+| --- | --- |
+| `hook` | `p001`–`p002` |
+| `the-problem` | `p003`–`p007` |
+| `what-is-indexing` | `p008`–`p012` |
+| `how-indexing-works` | `p013`–`p020` |
+| `indexing-tradeoffs` | `p021`–`p025` |
+| `when-to-use` | `p026`–`p029` |
+| `key-takeaway` | `p030`–`p032` |
+
+- Matched the saved Redis V2 and SQL vs NoSQL configuration. VoxCPM2 Controllable cloning uses the Am Cheachamroeun
+  profile and pinned `Am Cheachamroeun Voice.m4a` take on CPU. CFG is 2.0, inference steps are 10, seed is 16429,
+  and playback is 1.00× with the saved conversational cue. One-take generation, −20 LUFS and gentle limiting are
+  enabled. Reference denoising, narration enhancement and Voice EQ are off.
+- Verified the reference checksum and checked the actual adapter call up to the model boundary. It supplies the
+  isolated reference and the style cue without continuation audio or a transcript. The check stopped before inference.
+- The existing dictionary covers SQL. Phrase hints cover MySQL, PostgreSQL, B-Tree, ID, EXPLAIN, 1 and 500. The
+  pronunciation preview confirms these changes affect spoken input only, with script and caption spelling preserved.
+- Verified the live Batch Studio route, saved voice and export settings, and 0 of 32 phrases ready. The existing
+  server stayed running. SQL vs NoSQL completed all 33 blocks with zero failures, and the live dashboard showed no
+  active jobs at the time of verification.
+- Estimated duration is roughly 5:40–6:05 based on the rendered Redis V2 and SQL vs NoSQL speaking rates plus the
+  planned pauses. This is above the five-minute goal. The actual duration will be measured from the generated audio.
+- The export preflight confirmed valid project and scene IDs. Pending audio is the only export blocker.
+  `database-indexing.zip` is configured for 24-bit WAV, with timing JSON, SRT and VTT captions, and script text.
+  The project is ready for manual generation. Audio, timestamps and the ZIP have yet to be created.
+
+---
+
+# Episode 03 — SQL vs NoSQL narration preparation (2026-12-12)
+
+The `sql-vs-nosql` project is saved for manual generation in [Batch Studio](http://localhost:8000/batch/sql-vs-nosql).
+The complete approved Khmer and English script is assigned to 33 pending one-take blocks. Adjacent paragraphs were
+grouped where they share a thought, with shorter pauses within scenes and the Redis V2 600 ms scene pause.
+
+| Scene ID | Blocks |
+| --- | --- |
+| `hook` | `p001`–`p003` |
+| `what-is-database` | `p004`–`p006` |
+| `what-is-sql` | `p007`–`p011` |
+| `what-is-nosql` | `p012`–`p015` |
+| `practical-example` | `p016`–`p020` |
+| `comparison` | `p021`–`p025` |
+| `when-to-use` | `p026`–`p030` |
+| `key-takeaway` | `p031`–`p033` |
+
+- Matched the saved Redis V2 audition and production generation settings. VoxCPM2 Controllable cloning uses the
+  Am Cheachamroeun profile and pinned `Am Cheachamroeun Voice.m4a` take on CPU, with CFG 2.0, 10 steps,
+  seed 16429, the approved conversational cue and 1.00× playback. The mix targets −20 LUFS with the gentle
+  limiter and 24-bit WAV. Reference denoising, narration enhancement and Voice EQ are off.
+- SQL and CPU use the existing shared dictionary. NoSQL, MySQL, PostgreSQL, MongoDB, JSON, RAM and ID use
+  phrase-specific pronunciation hints. The saved script and caption spelling are preserved.
+- Verified the saved project, pronunciation preview, Batch Studio route and export preflight through the Full-mode
+  application in process. The Batch Studio generation path passed the reference and style cue through to the
+  model boundary using isolated reference conditioning. The check stopped before inference. The 34 Redis
+  source checksums passed. All 33 blocks await audio, and the configured export filename is `sql-vs-nosql.zip`.
+- Live Full-mode startup reached application startup but the execution sandbox denied binding to `127.0.0.1:8000`.
+  To review in the browser, run `./start.sh --full` from the project folder in Terminal and open the Batch Studio link.
+
+---
+
+# Redis V2 full narration (2026-12-12)
+
+Status: **approved and exported to `exports/redis-explained-v2.zip`.** The user authorized the final
+export after the listening checkpoint. Batch job `job-355d35c5fdc5` regenerated all 25 phrases in the isolated
+`storage/production/redis-explained/v2-work/` project in 19m 54s with one model load and no failures.
+The three reviewed audition phrases matched the regenerated WAVs byte for byte.
+
+- The WAV and the recalculated 25-cue SRT and VTT are in `storage/production/redis-explained/v2-preview/`.
+  Verified 246.161 s, 11,815,715 samples, 48 kHz 24-bit PCM mono, −21.88 LUFS integrated, −1.47 dBTP and
+  no clipped samples. The approved limiter applied at most 1.496 dB of peak reduction.
+- The WAV SHA-256 is `8aa52af3d200e889c7677d4fa3727c4c71fd5f26e5618dc6c55352aa9793eac0`.
+- Screened all 25 takes for the earlier lead-in pattern. No match was found. Approximate speech recognition
+  flagged wording to check by ear, listed with times in `Listening-Guide.md`.
+- The canonical ZIP contains five top-level files. Its WAV and captions match the reviewed files byte for
+  byte, and the script matches the original Redis project. Tech Video Studio's importer verified the
+  checksum and measured 246,161 ms during a scratch import. All 34 original production input checksums passed.
+- ZIP SHA-256 is `cf3c63c0d504618f5b31511bf731a73ccb9d9f3262db1b04bf859b4f9d38c90e`.
+
+---
+
+# Redis voice quality audition (2026-12-12)
+
+Status: **Phase 1 approved by the user.** Samples and settings are in
+`storage/production/redis-explained/voice-quality-review/`. After the restart, the user's Batch Studio job
+`job-712171a8e2ac` recorded isolated reference conditioning and wrote the same p001 WAV as the previous
+corrected test. The user confirmed that the repeated reference sentence is gone and noticed a delivery change.
+
+- The user's p001 estimates at 117 Hz median pitch and −30.5 LUFS before mix. The reference and approved
+  CSR opening are 124 Hz and 123 Hz respectively. Loudness-matched comparisons are included.
+- Generated p001, p010 and p013 in a separate copy with the exact personal reference and a shared
+  conversational style cue through Controllable cloning. The run used isolated reference conditioning,
+  CFG 2.0, 10 steps, seed 16429, CPU, one take per block and approved audio processing.
+- Candidate p001 takes 12.31 s and estimates at 121 Hz median pitch. The three-block mix is 38.38 s at
+  −21.61 LUFS and −1.50 dBTP with no clipped samples. No known lead-in signature was detected.
+  Check “Time to Live” by ear, since the offline recognizer wrote “Time to Leave”.
+- All 34 production inputs passed checksum verification. The user approved these samples for full regeneration.
+
+---
+
+# Redis p001 live restart verification (2026-12-12)
+
+- The user's p001 regeneration ran in the pre-fix server process on port 8000. Job `job-846f4857bfe1` completed
+  in 91.33 s and wrote a new modification time. The resulting WAV SHA-256 still exactly matches the earlier
+  leaking take. The request to play it used the new generation timestamp, and the server returned HTTP 206.
+- That job lacks the corrected adapter's isolated-reference log and voice metadata. The saved `clone_hifi` ID
+  is supported by the corrected backend and cannot enable continuation there. The frontend uses the same origin
+  for both requests. Reloading the frontend can load rebuilt assets while the existing backend keeps its
+  imported Python modules until restart.
+- Preserved the earlier p001 and captured the prior request and playback evidence under
+  `storage/production/redis-explained/reference-leakage-review/ui-p001/`. The user then restarted the server and
+  successfully regenerated p001 in Batch Studio.
+
+---
+
+# VoxCPM2 reference speech leakage (2026-12-12)
+
+Status: corrected inference path verified. Redis listening approval pending. The four trial generations are in
+`storage/production/redis-explained/reference-leakage-review/`. The production Redis project, original takes,
+voice profile and existing Redis and CSR vs SSR ZIPs were preserved.
+
+- The previous `clone_hifi` path supplied the same reference as both timbre conditioning and an audio continuation
+  prompt, with the saved transcript. A legacy p001 replay reproduces the repeated reference sentence in the raw
+  model waveform before Studio processing. An aligned voiced window correlates 1.000 with the original Redis
+  p001 and 0.974–0.977 with p005 and p010. It correlates at most 0.327 in the source recording. The saved
+  transcript contains the repeated sentence. Offline recognition suggests the actual recording ends at the
+  preceding Error Handling thought, an apparent transcript mismatch to confirm by listening.
+- Both clone modes now use VoxCPM2's isolated timbre reference input. The existing `clone_hifi` ID opens as
+  **Reference cloning**. The backend omits continuation inputs, records `isolated_reference` in voice diagnostics
+  and preserves saved fingerprint serialization. Existing takes remain playable. Restart an already running
+  server before any further generation.
+- The isolated CPU test used the normal Batch Studio jobs for p001, p005 and p010 and a separate TTS job. Raw
+  model audio and the processed takes are saved. No recurring prefix match was found in the four new waveforms.
+  Approximate recognition covered the intended content. The listening guide identifies what to check by ear.
+- CSR vs SSR V2's untrimmed takes share the Redis lead-in. Verified all 25 saved 4,400 ms cuts against their
+  locations in the approved mix. The ZIP's WAV matches the approved preview byte for byte. The known lead-in
+  gives no reason to regenerate the approved V2 package.
+- Automated checks passed: 229 backend tests, 19 skipped by the standard run, 57 frontend tests, lint, type
+  checking and build. All 13 opt-in tests also passed against Tech Video Studio's actual importer using a
+  scratch working directory.
+
+---
+
+# Video 02 — Redis narration preparation
+
+Status: ready for manual generation in [Batch Studio](http://localhost:8000/batch/redis-explained).
+**Why Do We Need Redis?** is a mixed Khmer and English narration for The Why Behind Tech. The project and
+Tech Video Studio export ID are both `redis-explained`. The flexible estimate is 3–4 minutes.
+
+| Scene | Scene ID | Blocks |
+| --- | --- | --- |
+| Hook | `hook` | `p001`–`p002` |
+| The Problem | `the-problem` | `p003`–`p006` |
+| What is Redis? | `what-is-redis` | `p007`–`p008` |
+| How Redis Works | `how-redis-works` | `p009`–`p014` |
+| Where Do We Use Redis? | `where-we-use-redis` | `p015`–`p018` |
+| Can Redis Replace a Database? | `can-redis-replace-a-database` | `p019`–`p022` |
+| Key Takeaway | `key-takeaway` | `p023`–`p025` |
+
+- Reused the approved CSR vs SSR v2 inference and audio settings with the pinned personal reference.
+  The app-wide Runtime device was set to CPU. VoxCPM2 is available in the running app.
+- Preserved the approved wording and caption text. The shared dictionary spells OTP and TTL letter by letter.
+  Redis phrase hints send `ram`, មួយពាន់, ប្រាំ and ដប់ to the engine. Pronunciation still needs a listening check.
+- Confirmed one take per block, 1.00× playback, −20 LUFS with gentle voice limits, 24-bit WAV, and noise reduction
+  and Voice EQ off. Each block starts with zero manual trim. Inspect and measure any repeated lead-in on the
+  new takes, then apply the cut to that block in Script and listen for the first word.
+- All 25 blocks are pending. The UI shows the enabled Generate button and the pronunciation preview. Once the
+  user reviews the complete Timeline preview, Export → ZIP only produces `redis-explained.zip` with the five
+  canonical package files. No audio or ZIP was created during preparation.
+
+---
+
 # CSR vs SSR v2 production
 
 Status: the user approved the full preview and the final ZIP is in `exports/csr-vs-ssr-v2.zip`. Tech Video Studio's

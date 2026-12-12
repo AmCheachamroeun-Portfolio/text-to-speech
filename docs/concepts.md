@@ -12,8 +12,8 @@ something close to that voice. Nothing is trained or changed: the model just "li
 It works on any computer that can run the model and needs only seconds of audio. VoxCPM2 offers two flavours:
 
 * *Controllable cloning* — copies the sound of the voice; style instructions still work.
-* *High-fidelity cloning* — also needs the exact words spoken in the recording and continues from it, which usually
-  matches best. Style instructions are ignored in this mode (that is how the model works, not a bug).
+* *Reference cloning* — uses the recording for the voice and reads the target script with no style instruction.
+  Studio keeps reference audio isolated from speech continuation in both cloning modes.
 
 **3. Fine-tuning (LoRA)** — you actually teach the model a little more, using many recordings with exact transcripts.
 LoRA means only a small add-on is trained, not the whole model. It can capture a speaker or style more deeply, but it

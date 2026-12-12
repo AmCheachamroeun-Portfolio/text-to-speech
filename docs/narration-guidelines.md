@@ -65,15 +65,16 @@ limiter at a −1.5 dBFS sample-peak ceiling with an 80 ms release, then measure
 Quiet or high-crest-factor takes can finish below the target. The review preview and the eventual package should use
 the same PCM bytes. Keep the preset, reference and raw production takes in the local workspace.
 
-For each new production, inspect block edges on the current takes before applying manual trims. CSR vs SSR v2
-had an audible recurring lead-in across its one-take paragraphs. The edit uses the measured quiet boundary on
-those specific takes. Keep the original takes and verify the first word by listening when reviewing the edit.
+CSR vs SSR v2 had a recurring lead-in in its continuation-based raw takes. The approved edit used a measured
+quiet boundary on those specific takes. Current generation uses an isolated voice reference. If a new take
+contains extra speech, listen and regenerate the affected block. Keep the original takes and verify the first
+word whenever using manual trim for an edit.
 
 ### Reproduce the approved settings in Batch Studio
 
 1. In **Voice Profiles**, select the approved personal profile and its recorded take. In **Settings → Runtime**,
    choose CPU and leave the optional denoiser off. Review the dictionary in **Settings → Pronunciation**.
-2. In the narration project's **Voice** tab, select **VoxCPM2**, **High-fidelity cloning**, and the approved profile
+2. In the narration project's **Voice** tab, select **VoxCPM2**, **Reference cloning**, and the approved profile
    and reference. Set CFG to 2.0, inference steps to 10, seed to 16429 and playback speed to 1.00×. Enable the
    pronunciation dictionary and failed-sentence retry, and leave text normalization and reference denoising off.
    Save the voice settings. The **Pronunciation** tab shows the original script, caption and actual engine input.

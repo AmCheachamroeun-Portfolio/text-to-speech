@@ -138,7 +138,7 @@ function ReferenceRow({ profile, take, onChanged }: { profile: VoiceProfile; tak
       </div>
       <Waveform audioUrl={url(`/profiles/${profile.id}/references/${take.id}/audio`)} height={48} />
       <ReferenceEnhancement profile={profile} take={take} onChanged={onChanged} />
-      <TextArea aria-label="Transcript" rows={2} value={transcript} onChange={(e) => setTranscript(e.target.value)} placeholder="Exactly what is said in this recording (needed for high-fidelity cloning)" className={hasKhmer(transcript) ? "khmer" : ""} />
+      <TextArea aria-label="Transcript" rows={2} value={transcript} onChange={(e) => setTranscript(e.target.value)} placeholder="Optional transcript of this recording" className={hasKhmer(transcript) ? "khmer" : ""} />
       <Button size="sm" disabled={transcript === take.transcript} busy={saveTr.isPending} onClick={() => saveTr.mutate()}>Save transcript</Button>
       <ConfirmDialog open={confirmDelete} title="Delete this recording?" busy={del.isPending} confirmLabel="Delete recording" onCancel={() => setConfirmDelete(false)} onConfirm={() => del.mutate()}
         body="The processed copy and the preserved original of this recording will be deleted from this computer." />

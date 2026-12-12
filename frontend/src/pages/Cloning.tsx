@@ -19,7 +19,6 @@ const TIPS = [
   "Keep the microphone a hand's width from your mouth and don't clip.",
   "Speak in the language and style you want the clone to use.",
   "Avoid music, echo and background voices; a closet or a blanket-covered desk helps.",
-  "For the closest match, type exactly what you said (needed for high-fidelity mode).",
 ];
 
 export function CloningPage() {
@@ -105,7 +104,7 @@ export function CloningPage() {
                     <Waveform audioUrl={objectUrl} />
                   </div>
                 ) : <p className="text-[13px] text-muted">WAV, MP3, M4A, FLAC, OGG and more are accepted. The recording stays on this computer.</p>}
-                <Field label="What is said in the recording" htmlFor="c-tr" hint="Optional for controllable cloning, required for high-fidelity cloning. Type it exactly, including punctuation.">
+                <Field label="What is said in the recording" htmlFor="c-tr" hint="Optional transcript for your records.">
                   <TextArea id="c-tr" rows={3} value={transcript} onChange={(e) => setTranscript(e.target.value)} className={hasKhmer(transcript) ? "khmer" : ""} />
                 </Field>
                 <ErrorNotice error={create.error} />
@@ -128,7 +127,7 @@ export function CloningPage() {
                   <Field label="Mode" htmlFor="c-mode">
                     <Select id="c-mode" value={mode} onChange={(e) => setMode(e.target.value as "clone" | "clone_hifi")}>
                       <option value="clone">Controllable cloning</option>
-                      <option value="clone_hifi" disabled={!profile.has_transcript}>High-fidelity cloning{profile.has_transcript ? "" : " (needs a transcript)"}</option>
+                      <option value="clone_hifi">Reference cloning</option>
                     </Select>
                   </Field>
                   <Field label="Test sentence" htmlFor="c-sample" hint="Leave empty to use a default sentence.">

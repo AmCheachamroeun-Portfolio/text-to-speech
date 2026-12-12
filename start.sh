@@ -300,6 +300,7 @@ do_run() {
   if port_in_use "$PORT"; then
     if is_our_app "$PORT" && [ "$dev" = 0 ]; then
       ok "Voice Cloning Studio is already running: $APP_URL"
+      note "The running server keeps its loaded backend code. After a backend update, stop that server and start it again."
       [ "$ENGINES" = auto ] || note "It keeps the mode it was started with. To switch to --$ENGINES, stop it (Ctrl+C) and run this again."
       open_browser "$APP_URL"; exit 0
     fi

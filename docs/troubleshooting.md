@@ -19,7 +19,8 @@ Every error in the app shows a plain message and, where possible, a hint. Detail
 | Test generation fails on MPS | Switch Settings → Runtime → Device to CPU and test again; report the message shown. MPS is not verified until your test passes. |
 | Generation is very slow | Check the device the test reported. CPU can be much slower than real time. |
 | Each sentence sounds like a different person | Expected without a reference. Use cloning, or enable *Keep voice consistent* (experimental). |
-| Cloned voice is not close | See [reference-recording.md](reference-recording.md); use exact transcript and high-fidelity mode. |
+| Cloned voice is not close | See [reference-recording.md](reference-recording.md) and listen to a short sample with the chosen recording. |
+| A take starts with speech from the reference | Restart Studio with the current code and regenerate one affected phrase for review. Recordings made with the older continuation mode may still show Ready. |
 | Microphone recording does nothing | Allow microphone access for localhost in the browser; or record with Voice Memos and upload. |
 | "Requests from this origin are not allowed" | You opened the app from an address other than `localhost`/`127.0.0.1`. Use http://localhost:8000. |
 | Page shows but data does not load | The backend is not running. Start `./start.sh`. |
@@ -29,6 +30,10 @@ Every error in the app shows a plain message and, where possible, a hint. Detail
 | Jobs show "interrupted" after a restart | The app was closed mid-job. Press Retry. |
 | Fine-tuning shows "unavailable" | Needs CUDA; see [finetuning.md](finetuning.md). |
 | Export folder has `-2` in its name | The name existed; exports are never overwritten. |
+
+If the launcher says Studio is already running, it has reused the current backend. Refreshing the page can load
+new controls while the server still runs the previous Python code. After a backend update, stop the running Studio
+server, start it again, and reload the page. A new cloned take's job log should say **isolated voice reference**.
 
 ## Reset
 

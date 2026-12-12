@@ -24,9 +24,7 @@ from ..core.errors import ModelNotReady, RuntimeUnavailable
 @dataclass
 class SynthRequest:
     text: str                                   # already contains the (voice / style) prefix, if any
-    reference_wav: Path | None = None           # timbre reference (controllable cloning)
-    prompt_wav: Path | None = None              # continuation prompt (hi-fi cloning); needs prompt_text
-    prompt_text: str | None = None
+    reference_wav: Path | None = None           # isolated timbre reference, never a continuation prompt
     cfg_value: float = 2.0
     inference_timesteps: int = 10
     seed: int | None = None
@@ -184,10 +182,9 @@ class VoxCPMEngine:
                 "retry_badcase": req.retry_badcase,
             }
             if req.reference_wav is not None:
+                # VoxCPM2 encloses these features in reference tokens. Passing the same
+                # recording as a continuation prompt can make the model repeat its ending.
                 kwargs["reference_wav_path"] = str(req.reference_wav)
-            if req.prompt_wav is not None and req.prompt_text:
-                kwargs["prompt_wav_path"] = str(req.prompt_wav)
-                kwargs["prompt_text"] = req.prompt_text
             try:
                 wav = self._model.generate(**kwargs)
             except RuntimeError as exc:

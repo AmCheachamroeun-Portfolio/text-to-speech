@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 from ...core.errors import AppError, ModelNotReady, RuntimeUnavailable, ValidationFailed
-from ...core.safe import safe_join
 from ...core.settings import app_mode
 from ...schemas import GenerationParams, VoiceProfile
 from ..engine import Engine, SynthRequest
@@ -27,12 +26,9 @@ LITE_HINT = "Restart with ./start.sh (or ./start.sh --full to install it)."
 class VoiceSetup:
     """What a VoxCPM2 run needs from the chosen voice."""
 
-    def __init__(self, profile: VoiceProfile | None = None, reference: Path | None = None,
-                 prompt_wav: Path | None = None, prompt_text: str | None = None) -> None:
+    def __init__(self, profile: VoiceProfile | None = None, reference: Path | None = None) -> None:
         self.profile = profile
         self.reference = reference
-        self.prompt_wav = prompt_wav
-        self.prompt_text = prompt_text
 
 
 def build_prefix(params: GenerationParams, *, include_description: bool = True) -> str:
@@ -107,17 +103,7 @@ class VoxCPMSpeechEngine(SpeechEngine):
             return VoiceSetup()
         if not params.profile_id:
             raise ValidationFailed("Choose a voice profile for cloning.", hint="Create one in Voice Cloning or Voice Profiles.")
-        profile, take, path = self.profiles.require_usable(params.profile_id, need_transcript=(mode == "clone_hifi"))
-        if params.reference_id:
-            take2 = next((t for t in profile.references if t.id == params.reference_id), None)
-            if take2 is None:
-                raise ValidationFailed("That reference recording is not part of the profile.")
-            take, path = take2, safe_join(self.profiles.dir(profile.id), "references", take2.filename)
-            if mode == "clone_hifi" and not take.transcript.strip():
-                raise ValidationFailed("That reference has no transcript.",
-                                       hint="Add the exact transcript to use high-fidelity cloning.")
-        if mode == "clone_hifi":
-            return VoiceSetup(profile=profile, reference=path, prompt_wav=path, prompt_text=take.transcript.strip())
+        profile, _, path = self.profiles.require_usable(params.profile_id, reference_id=params.reference_id)
         return VoiceSetup(profile=profile, reference=path)
 
     def voice_identity(self, params: GenerationParams, settings: dict[str, Any]) -> tuple[str, str]:
@@ -136,6 +122,8 @@ class VoxCPMSpeechEngine(SpeechEngine):
         voice_id, label = self.voice_identity(params, settings)
         used = {"mode": params.mode, "cfg_value": params.cfg_value, "inference_timesteps": params.inference_timesteps,
                 "seed": params.seed}
+        if setup.reference is not None:
+            used["conditioning"] = "isolated_reference"
         return VoiceSelection(voice_id, label, used, setup)
 
     # ------------------------------------------------------------------ generation
@@ -175,19 +163,21 @@ class _VoxCPMSpeaker(Speaker):
         self.prefix_full = build_prefix(params)
         self.prefix_style_only = build_prefix(params, include_description=False)
         # keep one voice across segments when there is no reference recording to anchor it
-        self.lock_enabled = params.lock_voice and voice.reference is None and voice.prompt_wav is None and segments > 1
+        self.lock_enabled = params.lock_voice and voice.reference is None and segments > 1
         self.lock_ref: Path | None = None
 
     def speak(self, text: str, index: int, ctx: JobContext) -> Clip:
         params, voice = self.params, self.voice
         prefix = self.prefix_full if (index == 0 or self.lock_ref is None) else self.prefix_style_only
+        if index == 0 and voice.reference is not None:
+            ctx.log("VoxCPM2: isolated voice reference. Continuation audio and transcript are disabled.")
         if not prefix and text.lstrip().startswith("(") and "(" in text[:2]:
             message = f"Segment {index + 1} starts with '(' — VoxCPM treats a leading (…) as a style instruction."
             self.warnings.append(message)
             ctx.log(message)
         request = SynthRequest(
-            text=f"{prefix}{text}", reference_wav=voice.reference or self.lock_ref, prompt_wav=voice.prompt_wav,
-            prompt_text=voice.prompt_text, cfg_value=params.cfg_value, inference_timesteps=params.inference_timesteps,
+            text=f"{prefix}{text}", reference_wav=voice.reference or self.lock_ref,
+            cfg_value=params.cfg_value, inference_timesteps=params.inference_timesteps,
             seed=params.seed, normalize=params.normalize_text, denoise=params.denoise_reference,
             retry_badcase=params.retry_badcase)
         wav, sr = self.runtime.synthesize(request)

@@ -162,7 +162,7 @@ only; no speech was generated.
    (`./scripts/verify-real-inference.sh` does the same from the terminal and exits non-zero on failure.)
 4. Text to Speech → *Mixed sample* → Generate. **Listen:** is the Khmer intelligible, is the English clear?
 5. Record 15–20 s of your own voice with an exact transcript, create a profile (consent), generate with *Controllable* and
-   *High-fidelity*. Does it sound like you?
+   *Reference cloning*. Does it sound like you?
 6. Batch Studio → three scenes → generate narration → check subtitles line up when you play them → Export → open `timing.json`.
 7. Settings → Runtime → Device = CPU → test again; compare speed to MPS.
 8. Optional: Chrome and Safari microphone recording.
