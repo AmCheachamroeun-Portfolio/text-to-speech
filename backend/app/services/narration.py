@@ -24,7 +24,9 @@ from ..core.errors import AppError, Conflict, NotFound, ValidationFailed
 from ..core.safe import new_id, safe_join, sanitize_stem, unique_path, utcnow_iso
 from ..core.settings import Paths
 from ..schemas import (
+    AudioEnhancement,
     GenerationParams,
+    NarrationEnhancementPreview,
     NarrationExportRequest,
     NarrationGenerateRequest,
     NarrationSettings,
@@ -35,7 +37,7 @@ from ..schemas import (
     Scene,
     StructureReplace,
 )
-from . import audio
+from . import audio, audio_enhancement
 from . import narration_contract as contract
 from .exports import display_path
 from .generation import GenerationService
@@ -594,9 +596,16 @@ class NarrationService:
                     out[ph.id] = f.stat().st_mtime_ns
         return out
 
-    def render(self, p: Project, tl: Timeline) -> Rendered:
-        """Assemble the narration; apply loudness gain (measured, never guessed) when a target is set."""
-        data, clips = assemble(self.dir(p.id), tl, 0.0)
+    def render(self, p: Project, tl: Timeline, *, max_frames: int | None = None) -> Rendered:
+        """Assemble, enhance, then apply the project's measured gain and optional limiter."""
+        data, clips = assemble(self.dir(p.id), tl, max_frames=max_frames)
+        entries = tl.entries[:len(clips)]
+        if p.narration.enhancement.enabled:
+            filtered = audio_enhancement.enhance(data, tl.sample_rate, p.narration.enhancement)
+            # Keep the timeline's inserted pauses and lead/trail at digital zero.
+            for e in entries:
+                data[e.start:e.end] = filtered[e.start:e.end]
+            clips = [data[e.start:e.end] for e in entries]
         target = p.narration.loudness_target_lufs
         peak = peak_dbfs(data)
         if target is None:
@@ -608,18 +617,45 @@ class NarrationService:
             measured = measure_loudness(probe)
         gain, limited = loudness_gain(measured, peak, target)
         use_limiter = p.narration.peak_limiter and measured is not None and peak is not None
+        ceiling = PEAK_CEILING_DBFS
         if use_limiter:
             wanted = target - measured
-            gain = round(min(wanted, PEAK_CEILING_DBFS - peak + MAX_LIMITING_DB), 3)
+            if p.narration.gentle_voice_limits:
+                ceiling = -1.5
+                gain = min(wanted, 12.0, ceiling - peak + 1.5)
+            else:
+                gain = round(min(wanted, ceiling - peak + MAX_LIMITING_DB), 3)
             limited = gain < wanted
         if gain:
-            data, clips = assemble(self.dir(p.id), tl, gain)
+            data *= np.float32(10 ** (gain / 20))
+            clips = [data[e.start:e.end] for e in entries]
         info = None
         if use_limiter:
-            data, reduction, share = limit_peaks(data, tl.sample_rate)
-            clips = [data[e.start:e.end] for e in tl.entries]       # segment files match the narration
-            info = {"ceilingDbfs": PEAK_CEILING_DBFS, "maxReductionDb": reduction, "reducedFraction": share}
+            data, reduction, share = limit_peaks(data, tl.sample_rate, ceiling_db=ceiling)
+            clips = [data[e.start:e.end] for e in entries]
+            info = {"ceilingDbfs": ceiling, "maxReductionDb": reduction, "reducedFraction": share}
         return Rendered(data, clips, gain, measured, limited, peak_dbfs(data), info)
+
+    def compare_enhancement(self, project_id: str, settings: NarrationEnhancementPreview) -> tuple[np.ndarray, np.ndarray, int]:
+        with self.lock(project_id):
+            p = self.get(project_id)
+            tl = build_timeline(p)
+            if tl is None:
+                raise NotFound("Nothing has been generated yet.", hint="Generate at least one phrase first.")
+            # Keep enough initial speech to compare even when a project has a long leading pause.
+            cap = tl.entries[0].start + 15 * tl.sample_rate
+            offset = tl.entries[0].start
+            if "loudness_target_lufs" in settings.model_fields_set:
+                p.narration.loudness_target_lufs = settings.loudness_target_lufs
+            if "peak_limiter" in settings.model_fields_set:
+                p.narration.peak_limiter = settings.peak_limiter
+            if "gentle_voice_limits" in settings.model_fields_set:
+                p.narration.gentle_voice_limits = settings.gentle_voice_limits
+            p.narration.enhancement = AudioEnhancement()
+            original = self.render(p, tl, max_frames=cap)
+            p.narration.enhancement = AudioEnhancement(engine=settings.engine, preset=settings.preset, voice_eq=settings.voice_eq)
+            improved = self.render(p, tl, max_frames=cap)
+            return original.data[offset:], improved.data[offset:], tl.sample_rate
 
     def preview_path(self, project_id: str) -> Path:
         with self.lock(project_id):

@@ -149,16 +149,19 @@ def test_caption_pause_and_trim_changes_do_not_invalidate_audio(client: TestClie
 def test_phrase_engine_text_and_pronunciation_change_the_audio_hash(client: TestClient):
     p = _create(client, script="Use the API today.")
     pid = p["id"]
+    details = client.get(f"/api/narration/projects/{pid}/pronunciation").json()["phrases"][0]
+    assert details["spoken_text"] == "Use the A P I today."
     _generate(client, pid)
     p = client.get(f"/api/projects/{pid}").json()
     st = _structure(p)
-    st["scenes"][0]["phrases"][0]["pronunciation"] = [{"term": "API", "spoken": "A P I", "case_sensitive": False, "whole_word": True}]
+    st["scenes"][0]["phrases"][0]["pronunciation"] = [{"term": "API", "spoken": "ay pee eye", "case_sensitive": False,
+                                                        "whole_word": True}]
     p = _put(client, pid, st)
     assert _phrases(p)[0]["state"] == "outdated"
     details = client.get(f"/api/narration/projects/{pid}/pronunciation").json()["phrases"][0]
     assert details["text"] == "Use the API today."
-    assert details["spoken_text"] == "Use the A P I today."
-    assert details["applied"] == [{"term": "API", "spoken": "A P I", "source": "phrase"}]
+    assert details["spoken_text"] == "Use the ay pee eye today."
+    assert details["applied"] == [{"term": "API", "spoken": "ay pee eye", "source": "phrase"}]
 
 
 def test_unresolved_technical_terms_are_only_suggestions(client: TestClient):
@@ -429,6 +432,19 @@ def test_peak_limiter_setting_changes_only_the_assembled_level(client: TestClien
     assert limited["loudness"]["gainDb"] >= plain["loudness"]["gainDb"]
     b, _ = sf.read(str(ctx.paths.exports / limited["folder"] / "narration.wav"))
     assert 20 * np.log10(np.abs(b).max()) <= -0.99
+    path = f"/api/narration/projects/{pid}"
+    standard_signature = client.get(f"{path}/timeline").json()["signature"]
+    settings = {**s, "loudness_target_lufs": -6.0, "peak_limiter": True, "gentle_voice_limits": True}
+    saved = client.put(f"{path}/settings", json=settings).json()
+    assert saved["narration"]["gentle_voice_limits"] and _phrases(saved)[0]["state"] == "ready"
+    gentle = _export(client, pid).json()
+    assert gentle["duration_ms"] == plain["duration_ms"]
+    assert gentle["loudness"]["gainDb"] <= 12
+    assert gentle["loudness"]["limiter"]["ceilingDbfs"] == -1.5
+    assert gentle["loudness"]["limiter"]["maxReductionDb"] <= 1.501
+    wav = ctx.paths.exports / gentle["folder"] / "narration.wav"
+    assert client.get(f"{path}/timeline").json()["signature"] != standard_signature
+    assert client.get(f"{path}/audio").content == wav.read_bytes()
 
 
 def test_invalid_export_id_and_duplicate_scene_keys_block_export(client: TestClient):

@@ -650,7 +650,12 @@ def test_app_runs_edge_with_pytorch_and_voxcpm_impossible_to_import(tmp_path: Pa
                                               "engine": "edge-tts", "engine_settings": settings}).json()
             job = c.post(f"/api/narration/projects/{p['id']}/generate", json={}).json()
             assert wait_job(c, job["id"], timeout=60)["status"] == "completed"
-            assert c.post(f"/api/narration/projects/{p['id']}/export", json={"output": "zip"}).status_code == 200
+            npath = f"/api/narration/projects/{p['id']}"
+            comp = c.post(f"{npath}/enhancement", json={"preset": "gentle"})
+            assert comp.status_code == 200, comp.text
+            assert comp.json()["original"]["frames"] == comp.json()["enhanced"]["frames"]
+            assert c.put(f"{npath}/settings", json={"export_id": "lite", "enhancement": {"preset": "gentle"}}).status_code == 200
+            assert c.post(f"{npath}/export", json={"output": "zip"}).status_code == 200
             refused = c.post("/api/tts", json={"text": "Hello."})
             assert refused.status_code == 503, refused.text
         assert not [m for m in sys.modules if m.split(".")[0] in BLOCKED]

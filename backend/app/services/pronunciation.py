@@ -14,6 +14,10 @@ from ..core import jsonio
 from ..core.jsonio import CorruptMetadata
 from ..schemas import PronunciationDictionary, PronunciationEntry
 
+_TECHNICAL_INITIALISMS = (
+    "CSR", "SSR", "HTML", "CSS", "API", "HTTP", "HTTPS", "URL", "UI", "UX", "CPU", "GPU", "SQL", "OTP", "TTL",
+)
+
 
 class PronunciationStore:
     def __init__(self, path: Path) -> None:
@@ -23,7 +27,10 @@ class PronunciationStore:
         try:
             return jsonio.read_model(self.path, PronunciationDictionary)
         except FileNotFoundError:
-            return PronunciationDictionary()
+            return PronunciationDictionary(entries=[
+                PronunciationEntry(written=term, spoken=" ".join(term), case_sensitive=True)
+                for term in _TECHNICAL_INITIALISMS
+            ])
         except CorruptMetadata:
             return PronunciationDictionary()
 

@@ -271,6 +271,22 @@ class Scene(Base):
     phrases: list[Phrase] = Field(default_factory=list)   # narration projects only
 
 
+class AudioEnhancement(Base):
+    engine: Literal["ffmpeg", "deepfilternet", "rnnoise"] = "ffmpeg"
+    preset: Literal["off", "gentle", "balanced", "strong"] = "off"
+    voice_eq: bool = False
+
+    @property
+    def enabled(self) -> bool:
+        return self.preset != "off" or self.voice_eq
+
+
+class NarrationEnhancementPreview(AudioEnhancement):
+    loudness_target_lufs: float | None = Field(None, ge=-40.0, le=-6.0)
+    peak_limiter: bool = False
+    gentle_voice_limits: bool = False
+
+
 class NarrationSettings(Base):
     language: NarrationLanguage = "mixed"
     export_id: str = Field("", max_length=64)           # Tech Video Studio projectId (lowercase slug)
@@ -288,6 +304,8 @@ class NarrationSettings(Base):
     # With a loudness target: let the gain pass the peak ceiling and gently limit the few peaks that would exceed it.
     # Off = one plain gain that stops at the ceiling. Only the assembled file changes, never the generated clips.
     peak_limiter: bool = False
+    gentle_voice_limits: bool = False
+    enhancement: AudioEnhancement = Field(default_factory=AudioEnhancement)
 
 
 class Project(Base):

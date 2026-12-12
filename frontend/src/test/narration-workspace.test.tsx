@@ -21,11 +21,20 @@ const project = (): Project => ({
 });
 
 let puts: unknown[] = [];
+let comparisons: unknown[] = [];
 beforeEach(() => {
   puts = [];
+  comparisons = [];
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "Content-Type": "application/json" } });
     if (input.includes("/narration/projects/proj_1/structure") && init?.method === "PUT") { puts.push(JSON.parse(String(init.body))); return json({ ...project(), id_map: {} }); }
+    if (input.endsWith("/narration/contract")) return json({ schema_version: "1.0.0", schema_sha256: "schema-sha256", source_commit: "source-commit" });
+    if (input.endsWith("/audio-enhancement/engines")) return json({ ffmpeg: null, deepfilternet: "Install the local CLI", rnnoise: null });
+    if (input.endsWith("/enhancement") && init?.method === "POST") {
+      comparisons.push(JSON.parse(String(init.body)));
+      const metrics = { frames: 48000, sample_rate: 48000, channels: 1, quiet_dbfs: -40, peak_dbfs: -3, lufs: -19 };
+      return json({ id: "compare-id", original: metrics, enhanced: metrics });
+    }
     if (input.endsWith("/projects/proj_1")) return json(project());
     if (input.includes("/models")) return json({ installed: true, files: [], total_bytes: 0, model_id: "x", model_dir: "x", verification: null, downloading: false, runtime: null });
     return json({ items: [] });
@@ -47,6 +56,32 @@ describe("NarrationWorkspace", () => {
     expect(screen.getAllByText("Ready").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Not generated").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Generate 1 phrase/ })).toBeEnabled();
+  });
+  it("previews enhancement without saving and clears the comparison when reset", async () => {
+    renderIt();
+    await userEvent.click(await screen.findByRole("tab", { name: "Export" }));
+    await userEvent.click(screen.getByText("Audio Enhancement"));
+    const preset = screen.getByLabelText("Noise reduction");
+    expect(preset).toHaveValue("off");
+    await userEvent.selectOptions(preset, "strong");
+    expect(await screen.findByText("Strong reduction can distort speech")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Noise reduction engine"), "rnnoise");
+    expect(screen.getByText("RNNoise processes 48 kHz audio locally.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create comparison" }));
+    expect(await screen.findByLabelText("Original audio")).toHaveAttribute("src", expect.stringContaining("/compare-id/original"));
+    expect(screen.getByLabelText("Enhanced audio")).toHaveAttribute("src", expect.stringContaining("/compare-id/enhanced"));
+    expect(comparisons).toEqual([{ engine: "rnnoise", preset: "strong", voice_eq: false, loudness_target_lufs: null,
+      peak_limiter: false, gentle_voice_limits: false }]);
+    await userEvent.click(screen.getByRole("button", { name: "Reset enhancement" }));
+    expect(preset).toHaveValue("off");
+    expect(screen.queryByLabelText("Enhanced audio")).toBeNull();
+    expect(puts).toEqual([]);
+    await userEvent.click(screen.getByRole("switch", { name: /Normalise loudness/ }));
+    await userEvent.click(screen.getByRole("switch", { name: /Gently limit peaks/ }));
+    await userEvent.click(screen.getByRole("switch", { name: /Use gentle voice limits/ }));
+    await userEvent.selectOptions(preset, "gentle");
+    await userEvent.click(screen.getByRole("button", { name: "Create comparison" }));
+    await waitFor(() => expect(comparisons.at(-1)).toMatchObject({ peak_limiter: true, gentle_voice_limits: true }));
   });
   it("marks an edited phrase as needing an update and autosaves with its id", async () => {
     renderIt();

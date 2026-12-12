@@ -111,10 +111,18 @@ export interface Scene {
   voice_label?: string | null; voice_changed?: boolean; synthetic?: boolean;
 }
 export type NarrationLanguage = "km" | "en" | "mixed";
+export interface AudioEnhancement {
+  engine: "ffmpeg" | "deepfilternet" | "rnnoise";
+  preset: "off" | "gentle" | "balanced" | "strong";
+  voice_eq: boolean;
+}
+
 export interface NarrationSettings {
+  enhancement?: AudioEnhancement;
   language: NarrationLanguage; export_id: string; phrase_pause_ms: number; lead_silence_ms: number; trail_silence_ms: number;
   loudness_target_lufs: number | null; bit_depth: 16 | 24; audio_format: "wav" | "mp3"; mp3_bitrate_kbps: number;
   include_segment_files: boolean; single_take_phrases?: boolean; peak_limiter?: boolean;
+  gentle_voice_limits?: boolean;
 }
 export interface Project {
   /** Absent on data from before engines were selectable, which means VoxCPM2. */

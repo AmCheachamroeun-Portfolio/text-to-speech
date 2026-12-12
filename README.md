@@ -99,6 +99,10 @@ Where it goes: `models/voxcpm2/` inside this folder. Model files are never re-do
 Only clone voices you own or have clear permission to use. Voice recordings are never uploaded anywhere (Edge TTS receives
 text only).
 
+## Clean a reference or narration
+
+Open **Voice Profiles → Recordings → Enhance recording** to compare a reference and save an enhanced copy as a separate profile. In a narration project, open **Export → Audio Enhancement** to preview cleanup before applying it. These two stages are independent. See [Local audio enhancement](docs/audio-enhancement.md) for presets, requirements and timing behavior.
+
 ## Where your files are
 
 Everything is plain files in this folder (move it with `VCS_STORAGE` in `.env`):

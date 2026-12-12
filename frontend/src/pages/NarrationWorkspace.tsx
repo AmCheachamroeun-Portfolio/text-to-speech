@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, errorMessage, url } from "@/api/client";
 import { keys, useProfiles } from "@/api/queries";
 import type { JobSummary, NarrationExportResult, NarrationSettings, PhraseText, Project, ValidationReport } from "@/api/types";
+import { CompareAudioButton, ComparisonPlayers, EnhancementControls, enhancementEnabled, enhancementOff, useEnhancementComparison } from "@/components/AudioEnhancement";
 import { EngineGate } from "@/components/EngineGate";
 import { NarrationTimeline } from "@/components/NarrationTimeline";
 import { ProjectVoice, type VoicePatch } from "@/components/ProjectVoice";
@@ -380,18 +381,26 @@ function ExportTab({ project, beforeAction, onSettings, onSceneKeys }: { project
   const [copied, setCopied] = useState(false);
   const contract = useQuery({ queryKey: ["ncontract"], queryFn: () => api.get<{ schema_version: string; schema_sha256: string; source_commit: string; source_repository: string }>("/narration/contract") });
   const set = <K extends keyof NarrationSettings>(k: K, v: NarrationSettings[K]) => setS((x) => ({ ...x, [k]: v }));
-  const dirty = JSON.stringify(s) !== JSON.stringify(project.narration) || scenePause !== project.scene_pause_ms;
+  const enhancement = s.enhancement ?? enhancementOff;
+  const comparisonPath = `/narration/projects/${project.id}/enhancement`;
+  const comparison = useEnhancementComparison(comparisonPath, beforeAction);
+  const loudnessTarget = loud ? (s.loudness_target_lufs ?? -16) : null;
+  const comparisonSettings = { ...enhancement, loudness_target_lufs: loudnessTarget, peak_limiter: s.peak_limiter ?? false,
+    gentle_voice_limits: s.gentle_voice_limits ?? false };
+  const showComparison = comparison.data && JSON.stringify(comparison.variables) === JSON.stringify(comparisonSettings);
+  const dirty = JSON.stringify(s) !== JSON.stringify(project.narration) || scenePause !== project.scene_pause_ms
+    || loud !== (project.narration.loudness_target_lufs != null);
   const idOk = validExportId(s.export_id);
   const stats = project.phrase_stats ?? {};
   const notReady = (stats.total ?? 0) - (stats.ready ?? 0);
 
   const saveSettings = useMutation({
     mutationFn: async () => {
-      let p = await api.put<Project>(`/narration/projects/${project.id}/settings`, { ...s, loudness_target_lufs: loud ? (s.loudness_target_lufs ?? -16) : null });
+      let p = await api.put<Project>(`/narration/projects/${project.id}/settings`, { ...s, loudness_target_lufs: loudnessTarget });
       if (scenePause !== project.scene_pause_ms) p = await api.patch<Project>(`/projects/${project.id}`, { scene_pause_ms: scenePause });
       return p;
     },
-    onSuccess: (p) => { onSettings(p); setReport(null); toast({ kind: "success", title: "Export settings saved" }); },
+    onSuccess: (p) => { setS(p.narration); onSettings(p); void qc.invalidateQueries({ queryKey: ["ntimeline", project.id] }); setReport(null); toast({ kind: "success", title: "Export settings saved" }); },
     onError: (e) => { const m = errorMessage(e); toast({ kind: "error", title: m.message, body: m.hint ?? undefined }); },
   });
   const validate = useMutation({
@@ -422,9 +431,23 @@ function ExportTab({ project, beforeAction, onSettings, onSceneKeys }: { project
               : <Field label="MP3 bitrate (kbps)" htmlFor="x-br"><TextInput id="x-br" type="number" min={64} max={320} step={32} value={s.mp3_bitrate_kbps} onChange={(e) => set("mp3_bitrate_kbps", Math.max(64, Math.min(320, Number(e.target.value) || 192)))} /></Field>}
           </div>
           <div className="mt-4 space-y-3">
-            <Toggle checked={loud} onChange={setLoud} label="Normalise loudness" hint="Measures the narration with FFmpeg and applies one gain so it reaches the target, never pushing peaks above −1 dBFS. Length never changes." />
+            <details className="rounded-xl border border-line p-3">
+              <summary className="cursor-pointer text-sm font-medium">Audio Enhancement</summary>
+              <div className="mt-3 space-y-3">
+                <EnhancementControls narration value={enhancement} onChange={(value) => { set("enhancement", value); comparison.reset(); }} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <CompareAudioButton comparison={comparison} value={comparisonSettings} disabled={!(stats.ready ?? 0)} />
+                  {enhancementEnabled(enhancement) && <Button size="sm" onClick={() => { set("enhancement", enhancementOff); comparison.reset(); }}>Reset enhancement</Button>}
+                  {enhancementEnabled(project.narration.enhancement ?? enhancementOff) && !enhancementEnabled(enhancement)
+                    && <span className="text-xs text-muted">Save settings to restore original processing.</span>}
+                </div>
+                {showComparison && comparison.data && <ComparisonPlayers path={comparisonPath} comparison={comparison.data} />}
+              </div>
+            </details>
+            <Toggle checked={loud} onChange={setLoud} label="Normalise loudness" hint="Measures the narration with FFmpeg and applies gain toward the target while respecting the selected peak limits." />
             {loud && <Field label="Target loudness (LUFS)" htmlFor="x-lufs"><TextInput id="x-lufs" type="number" min={-40} max={-6} step={1} value={s.loudness_target_lufs ?? -16} onChange={(e) => set("loudness_target_lufs", Number(e.target.value))} className="!w-28" /></Field>}
-            {loud && <Toggle checked={s.peak_limiter ?? false} onChange={(v) => set("peak_limiter", v)} label="Gently limit peaks to reach the target" hint="Softens only the few peaks that would pass −1 dBFS (never by more than 6 dB), so the voice can be louder without clipping." />}
+            {loud && <Toggle checked={s.peak_limiter ?? false} onChange={(v) => set("peak_limiter", v)} label="Gently limit peaks to reach the target" hint="The standard setting uses a −1 dBFS sample ceiling and up to 6 dB of peak reduction." />}
+            {loud && s.peak_limiter && <Toggle checked={s.gentle_voice_limits ?? false} onChange={(v) => set("gentle_voice_limits", v)} label="Use gentle voice limits" hint="Caps gain at +12 dB, with a −1.5 dBFS sample ceiling and up to 1.5 dB of peak reduction." />}
             <Toggle checked={s.single_take_phrases ?? false} onChange={(v) => set("single_take_phrases", v)} label="Speak each phrase in one take" hint="For phrases that hold several related sentences. Smoother flow; changing it marks audio as needing an update." />
             <Toggle checked={s.include_segment_files} onChange={(v) => set("include_segment_files", v)} label="Include one audio file per phrase" hint="Adds segments/<id>.wav. Optional; the combined narration file is what the video uses." />
           </div>

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -13,12 +13,14 @@ from ..context import AppContext
 from ..core.errors import ValidationFailed
 from ..schemas import (
     ConvertClassicRequest,
+    NarrationEnhancementPreview,
     NarrationExportRequest,
     NarrationGenerateRequest,
     NarrationSettings,
     SplitPhrasesRequest,
     StructureReplace,
 )
+from ..services import audio_enhancement
 from ..services import narration_contract as contract
 from ..services.narration_timeline import build_timeline, segment_dicts, to_srt, to_vtt
 from .projects import _project_out
@@ -96,6 +98,20 @@ def waveform(project_id: str, bins: int = Query(800, ge=50, le=4000), ctx: AppCo
 @router.get("/projects/{project_id}/audio")
 def full_audio(project_id: str, ctx: AppContext = Depends(get_ctx)) -> FileResponse:
     return FileResponse(ctx.narration.preview_path(project_id), media_type="audio/wav")
+
+
+@router.post("/projects/{project_id}/enhancement")
+def preview_narration_enhancement(project_id: str, settings: NarrationEnhancementPreview,
+                                  ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    before, after, sr = ctx.narration.compare_enhancement(project_id, settings)
+    return audio_enhancement.save_comparison(ctx.paths.temp, (project_id,), before, after, sr)
+
+
+@router.get("/projects/{project_id}/enhancement/{preview_id}/{variant}")
+def narration_enhancement_audio(project_id: str, preview_id: str, variant: Literal["original", "enhanced"],
+                                ctx: AppContext = Depends(get_ctx)) -> FileResponse:
+    path = audio_enhancement.comparison_file(ctx.paths.temp, (project_id,), preview_id, variant)
+    return FileResponse(path, media_type="audio/wav")
 
 
 @router.get("/projects/{project_id}/phrases/{phrase_id}/audio")

@@ -94,3 +94,16 @@ def test_tech_video_studio_accepts_a_converted_classic_project(client: TestClien
         res = _importer(ctx.paths.exports / name)
         assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
         assert "NOT IMPORTED" not in res.stdout + res.stderr
+
+
+
+def test_tech_video_studio_accepts_enhanced_narration(client: TestClient, ctx: Any) -> None:
+    pid = _make(client, MIXED)
+    path = f"/api/narration/projects/{pid}"
+    p = client.get(f"/api/projects/{pid}").json()
+    settings = {**p["narration"], "enhancement": {"preset": "balanced", "voice_eq": True}}
+    assert client.put(f"{path}/settings", json=settings).status_code == 200
+    result = client.post(f"{path}/export", json={"output": "zip", "include_segment_files": True})
+    assert result.status_code == 200, result.text
+    res = _importer(ctx.paths.exports / result.json()["zip"])
+    assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"

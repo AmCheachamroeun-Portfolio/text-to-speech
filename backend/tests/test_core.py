@@ -13,7 +13,7 @@ from app.core import jsonio
 from app.core.errors import UnsafePath, ValidationFailed
 from app.core.safe import is_valid_id, new_id, require_id, safe_join, sanitize_filename, unique_path
 from app.schemas import PronunciationEntry, SegmentRecord, SubtitleCue
-from app.services.pronunciation import apply_pronunciation
+from app.services.pronunciation import PronunciationStore, apply_pronunciation
 from app.services.subtitles import (
     cues_from_segments,
     format_srt_time,
@@ -115,6 +115,15 @@ def test_concurrent_writes_never_produce_partial_files(tmp_path: Path):
 
 
 # ------------------------------------------------------------------ pronunciation
+
+def test_technical_initialism_defaults_are_spoken_only_and_can_be_replaced(tmp_path: Path):
+    store = PronunciationStore(tmp_path / "pronunciation.json")
+    written = "ទៅCSRនិងSSR: HTML CSS API HTTP HTTPS URL UI UX CPU GPU SQL OTP TTL."
+    natural = " Redis Kafka Docker JSON Execute Execution Hydration APIs HTTPS2 ui."
+    spoken = "ទៅC S RនិងS S R: H T M L C S S A P I H T T P H T T P S U R L U I U X C P U G P U S Q L O T P T T L."
+    assert apply_pronunciation(written + natural, store.load().entries) == spoken + natural
+    store.save(store.load().model_copy(update={"entries": []}))
+    assert store.load().entries == []
 def E(w: str, s: str, **kw):
     return PronunciationEntry(written=w, spoken=s, **kw)
 

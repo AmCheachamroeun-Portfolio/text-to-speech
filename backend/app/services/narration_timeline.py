@@ -167,6 +167,10 @@ def timeline_signature(project: Project, tl: Timeline, audio_mtimes: dict[str, i
             [[e.id, e.clip_frames, e.trim_a, e.trim_b, e.n, e.pause, audio_mtimes.get(e.id, 0)] for e in tl.entries]]
     if st.peak_limiter:
         bits.append("peak-limiter")
+        if st.gentle_voice_limits:
+            bits.append("gentle-voice-limits")
+    if st.enhancement.enabled:
+        bits.append(st.enhancement.model_dump())
     return hashlib.sha1(json.dumps(bits).encode()).hexdigest()[:16]
 
 

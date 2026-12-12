@@ -15,6 +15,7 @@ from ..context import AppContext
 from ..core.errors import NotFound, ValidationFailed
 from ..core.safe import attachment_header, safe_join, sanitize_filename
 from ..schemas import (
+    AudioEnhancement,
     ExportRequest,
     ProfileCreate,
     ProfileUpdate,
@@ -23,7 +24,7 @@ from ..schemas import (
     TranscriptUpdate,
     TtsRequest,
 )
-from ..services import audio
+from ..services import audio, audio_enhancement
 from ..services.editor import ConcatRequest, ProcessRequest
 from ..services.exports import ExportScene, ExportSource
 from ..services.profiles import profile_summary
@@ -172,6 +173,56 @@ def reference_audio(profile_id: str, reference_id: str, original: bool = False,
     if path is None or not path.exists():
         raise NotFound("The audio file is missing from the profile folder.")
     return FileResponse(path)
+
+
+@router.get("/audio-enhancement/engines")
+def enhancement_engines() -> dict[str, str | None]:
+    return audio_enhancement.availability()
+
+
+@router.post("/profiles/{profile_id}/references/{reference_id}/enhancement")
+def preview_reference_enhancement(profile_id: str, reference_id: str, settings: AudioEnhancement,
+                                  ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    profile = ctx.profiles.get(profile_id)
+    path = ctx.profiles.reference_path(profile, reference_id)
+    if path is None or not path.is_file():
+        raise NotFound("Reference recording not found.")
+    source, sr = audio.read_audio(path)
+    enhanced = audio_enhancement.enhance(source, sr, settings)
+    return audio_enhancement.save_comparison(ctx.paths.temp, (profile_id, reference_id), source, enhanced, sr)
+
+
+@router.get("/profiles/{profile_id}/references/{reference_id}/enhancement/{preview_id}/{variant}")
+def reference_enhancement_audio(profile_id: str, reference_id: str, preview_id: str, variant: Literal["original", "enhanced"],
+                                ctx: AppContext = Depends(get_ctx)) -> FileResponse:
+    path = audio_enhancement.comparison_file(ctx.paths.temp, (profile_id, reference_id), preview_id, variant)
+    return FileResponse(path, media_type="audio/wav")
+
+
+class EnhancedProfileRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80, pattern=r"\S")
+
+
+@router.post("/profiles/{profile_id}/references/{reference_id}/enhancement/{preview_id}/profile")
+def save_enhanced_reference(profile_id: str, reference_id: str, preview_id: str, body: EnhancedProfileRequest,
+                            ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    profile = ctx.profiles.get(profile_id)
+    take = ctx.profiles.take(profile, reference_id)
+    if take is None:
+        raise NotFound("Reference recording not found.")
+    source = ctx.profiles.original_path(profile, take)
+    if not source.is_file():
+        raise NotFound("The original recording is missing.", hint="Restore the original file before creating a new profile.")
+    enhanced = audio_enhancement.comparison_file(ctx.paths.temp, (profile_id, reference_id), preview_id, "enhanced")
+    created = ctx.profiles.create(ProfileCreate(name=body.name, description=profile.description, language=profile.language,
+                                                consent_confirmed=profile.consent_confirmed))
+    try:
+        result, warnings = ctx.profiles.add_reference(created.id, enhanced, original_name=take.original_filename,
+                                                      transcript=take.transcript, original_src=source)
+    except Exception:
+        ctx.profiles.delete(created.id)
+        raise
+    return {**profile_summary(result), "warnings": warnings}
 
 
 @router.get("/profiles/{profile_id}/export")

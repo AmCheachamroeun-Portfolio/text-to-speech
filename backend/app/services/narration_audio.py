@@ -69,17 +69,22 @@ def load_clip(project_dir: Path, e: Entry) -> np.ndarray:
     return resample_exact(clip, e.n) if e.n != clip.shape[0] else clip
 
 
-def assemble(project_dir: Path, tl: Timeline, gain_db: float = 0.0) -> tuple[np.ndarray, list[np.ndarray]]:
+def assemble(project_dir: Path, tl: Timeline, gain_db: float = 0.0, *,
+             max_frames: int | None = None) -> tuple[np.ndarray, list[np.ndarray]]:
     """The complete narration, plus each phrase's own samples (same gain), as float32 arrays of shape (n, 1)."""
     gain = np.float32(10 ** (gain_db / 20))
-    out = np.zeros((tl.total, 1), dtype=np.float32)
+    frames = min(tl.total, max_frames) if max_frames is not None else tl.total
+    out = np.zeros((frames, 1), dtype=np.float32)
     clips: list[np.ndarray] = []
     for e in tl.entries:
+        if e.start >= frames:
+            break
         clip = load_clip(project_dir, e)
         if gain_db:
             clip = (clip * gain).astype(np.float32)
         if clip.shape[0] != e.end - e.start:
             raise AppError(f"Internal timing error on phrase {e.id}: {clip.shape[0]} samples, expected {e.end - e.start}.")
+        clip = clip[:frames - e.start]
         out[e.start:e.end] = clip
         clips.append(clip)
     return out, clips

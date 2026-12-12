@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage, url } from "@/api/client";
 import { keys, useProfiles } from "@/api/queries";
-import type { ReferenceTake, VoiceProfile } from "@/api/types";
+import type { AudioEnhancement, ReferenceTake, VoiceProfile } from "@/api/types";
+import { CompareAudioButton, ComparisonPlayers, EnhancementControls, enhancementOff, useEnhancementComparison } from "@/components/AudioEnhancement";
 import { Waveform } from "@/components/Waveform";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorNotice, Field, Notice, PageHeader, Spinner, TextArea, TextInput } from "@/components/ui";
 import { formatDate, formatDuration, hasKhmer } from "@/lib/format";
@@ -136,10 +137,38 @@ function ReferenceRow({ profile, take, onChanged }: { profile: VoiceProfile; tak
         </div>
       </div>
       <Waveform audioUrl={url(`/profiles/${profile.id}/references/${take.id}/audio`)} height={48} />
+      <ReferenceEnhancement profile={profile} take={take} onChanged={onChanged} />
       <TextArea aria-label="Transcript" rows={2} value={transcript} onChange={(e) => setTranscript(e.target.value)} placeholder="Exactly what is said in this recording (needed for high-fidelity cloning)" className={hasKhmer(transcript) ? "khmer" : ""} />
       <Button size="sm" disabled={transcript === take.transcript} busy={saveTr.isPending} onClick={() => saveTr.mutate()}>Save transcript</Button>
       <ConfirmDialog open={confirmDelete} title="Delete this recording?" busy={del.isPending} confirmLabel="Delete recording" onCancel={() => setConfirmDelete(false)} onConfirm={() => del.mutate()}
         body="The processed copy and the preserved original of this recording will be deleted from this computer." />
     </li>
   );
+}
+
+function ReferenceEnhancement({ profile, take, onChanged }: { profile: VoiceProfile; take: ReferenceTake; onChanged: () => unknown }) {
+  const [settings, setSettings] = useState<AudioEnhancement>({ ...enhancementOff, preset: "gentle" });
+  const [name, setName] = useState(`${profile.name.slice(0, 68)} (enhanced)`);
+  const toast = useUi((s) => s.toast);
+  const path = `/profiles/${profile.id}/references/${take.id}/enhancement`;
+  const comparison = useEnhancementComparison(path);
+  const save = useMutation({
+    mutationFn: (previewId: string) => api.post(`${path}/${previewId}/profile`, { name: name.trim() }),
+    onSuccess: () => { void onChanged(); toast({ kind: "success", title: "Enhanced profile saved", body: name }); },
+  });
+  return <details className="rounded-lg border border-line p-3">
+    <summary className="cursor-pointer text-sm font-medium">Enhance recording</summary>
+    <div className="mt-3 space-y-3">
+      <EnhancementControls value={settings} onChange={(next) => { setSettings(next); comparison.reset(); save.reset(); }} />
+      <CompareAudioButton comparison={comparison} value={settings} />
+      {comparison.data && <ComparisonPlayers path={path} comparison={comparison.data} />}
+      {comparison.data && profile.consent_confirmed && <div className="flex flex-wrap items-center gap-2">
+        <TextInput aria-label="Enhanced profile name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} className="!w-auto" />
+        <Button size="sm" busy={save.isPending} disabled={!name.trim() || save.isSuccess}
+          onClick={() => { if (comparison.data) save.mutate(comparison.data.id); }}>Save as separate profile</Button>
+      </div>}
+      {comparison.data && !profile.consent_confirmed && <Notice tone="warn" title="Confirm voice rights to save a separate profile" />}
+      {save.error && <ErrorNotice error={save.error} />}
+    </div>
+  </details>;
 }

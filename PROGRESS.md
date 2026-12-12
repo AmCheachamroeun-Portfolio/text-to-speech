@@ -1,3 +1,114 @@
+# CSR vs SSR v2 production
+
+Status: the user approved the full preview and the final ZIP is in `exports/csr-vs-ssr-v2.zip`. Tech Video Studio's
+actual importer extracted and verified all five files into scratch. The isolated project, raw takes and quality
+screens remain in `storage/production/csr-vs-ssr/v2-work/`.
+
+- Preview: `storage/production/csr-vs-ssr/full-narration-v2-preview.wav`. 211.021 seconds, 10,128,988 frames,
+  48 kHz, 24-bit mono, −20.53 LUFS integrated, −1.45 dBTP, no clipped samples. Applied 9.48 dB of gain and up to
+  1.50 dB of sample-peak limiting. No denoising, EQ or tempo changes.
+- The offline acoustic and transcript checks identified a 4.4-second recurring lead-in in all 25 raw takes. Each
+  was trimmed at a measured quiet boundary. The loudest 30 ms window at a cut peaked at −62.01 dBFS. The raw takes
+  remain intact. The approved export retains all six scene IDs,
+  all 25 segment IDs, the approved text and the original pause settings.
+- Generation took 39 minutes 2 seconds of measured inference. The runner resumed at block 14 after an interruption,
+  for 40 minutes 31 seconds of elapsed generation. No completed block was replaced.
+- `v2-listening-notes.md` records the timestamps and screening notes. The user's listening approval covers the
+  final voice, pronunciation, background noise and speaking style. Automated speech recognition is approximate
+  for mixed Khmer and English.
+- The five files in `v2-sync/` passed the shared schema, subtitle, audio-duration, checksum and privacy checks.
+  Its WAV is byte-identical to the preview. SHA-256
+  `4ba01bf499a2d36a4a7bf48d3ed7183da6ff3324e4a0d35ccbb1467ae414e73c`.
+- Verified 94 preserved source and archive checksums and confirmed the script is byte-identical to the approved
+  ZIP's script. The app suite passed 227 backend and 56 frontend tests, lint, types and build. The backend suite
+  skipped 19 opt-in tests.
+- The final ZIP contains the five files at the top level and has SHA-256
+  `0795d309c891d13859c0b80663e637901ee1ec3195cd517916997604bdab0181`.
+  The importer measured 211,021 ms and verified the same audio checksum. All 94 preserved source and archive
+  checksums matched again during export.
+
+The local reuse preset is `storage/production/educational-video-voice-preset.json`. It records the approved reference,
+dictionary checksum, high-fidelity settings and the same gain and limiter limits used on the listening sample.
+Batch Studio now has an opt-in **Use gentle voice limits** switch in the Export tab. Rendering the 25 approved takes
+with this switch reproduced the approved WAV byte for byte. Existing projects keep their saved limiter behavior.
+Restart any already-running Studio server before using the new switch. The manual workflow is in
+[Narration guidelines](docs/narration-guidelines.md).
+
+---
+
+# New voice and technical pronunciation review
+
+Status: the user approved the comparison and confirmed all five transcript paragraphs for the active recording.
+The personal voice is now the app default. The approved narration, archives and all 25 source phrase checksums were
+verified.
+
+- Generated six approved CSR vs SSR paragraphs using the saved new reference and transcript in VoxCPM2's
+  high-fidelity mode. The app's one-take narration job ran on an isolated project copy on CPU with CFG 2.0, ten
+  inference steps, seed 16429, and no denoising, EQ or tempo change.
+- Compare `A2-previous-approved-level-matched.wav` and `C-new-personal-voice-gentle-normalization.wav` at about
+  −20 LUFS in `storage/production/csr-vs-ssr/new-voice-review/`. A has the original approved mix levels, B has the
+  raw new assembly, and D is a separate check for Execution and Response. The new excerpt is 81.42 seconds and the
+  old excerpt is 60.60 seconds. C adds 10.42 dB of gain and at most 1.17 dB of peak limiting to B.
+- Verified the original wording and the spoken-only initialism transformations against the selected blocks and read
+  back all comparison WAVs. The full production now has its own listening approval checkpoint.
+
+- Archived 62 prior comparison and supporting files in `storage/production/archive/before-new-voice/` and added
+  checksum-verified copies of the approved narration ZIP and WAV. Removed the isolated importer test checkout and its
+  temporary dependencies, which occupied about 963 MiB. Model weights, runtime caches and the optional enhancement
+  engines remain installed. No incomplete project model downloads or persistent conditioning files were found.
+- The active recording and cloning WAV measure 35.605333 seconds at 48 kHz mono. The cloning WAV measured −29.90 LUFS,
+  −9.64 dBTP, and −62.01 dBFS in the tenth percentile of active 50 ms windows, with no clipped samples. The old reference
+  measured −53.85 dBFS by the same quiet-window method. These measurements do not establish audible clarity or
+  the absence of Voice Isolation artifacts.
+- The installed VoxCPM2 builds conditioning in memory from the reference WAV and transcript on each call. The profile
+  fingerprint contains the profile ID, active take ID and transcript. The approved project still references the previous
+  profile. Use an isolated comparison before updating the production project.
+- The default pronunciation dictionary spaces the 15 requested initialisms in spoken text and leaves the seven natural
+  terms untouched. A real, 24.89-second VoxCPM2 standard-voice read covers them at
+  `storage/production/csr-vs-ssr/new-voice-review/technical-pronunciation-voxcpm2-standard.wav`. Use the newer personal
+  clone files for this listening review.
+- Verification after the dictionary change: 240 backend tests passed (including the cross-project importer checks),
+  six skipped, and 56 frontend tests passed. Lint, types and the production build passed.
+
+---
+
+# Phase 2 audio quality review
+
+Status: **listening approval pending.** Phase 1 filters left audible background noise. RNNoise now runs locally on this
+Mac and is selectable in Voice Profiles and Batch Studio. The official DeepFilterNet weights are available locally,
+but a compatible executable was not installed in this session.
+
+- Renewed measurements cover actual voiced passages in addition to quiet windows. Loudness gain accounts for nearly all
+  the increase in the measured quiet level of the approved CSR vs SSR excerpt. A broadband residual remains under speech.
+- The new reference comparisons and the same 14.45-second CSR vs SSR excerpt were rendered locally. The original audio,
+  existing project, default voice and complete export are preserved. The Redis activity is limited to the same two
+  comparison paragraphs.
+- Four real VoxCPM2 comparison takes were generated on CPU. The RNNoise reference's quiet-level improvement shrank
+  from about 11 dB on the reference recording to about 1 dB on the loudness-matched clone. User listening is required.
+- Verification passed with 244 backend and 56 frontend tests, lint, types and build. The optional DeepFilterNet test skipped.
+- See [the audio enhancement guide](docs/audio-enhancement.md) for paths, limitations and measurements. Listen and
+  approve a candidate before any full-length processing or profile change.
+
+---
+
+# Audio quality review (2026-12-11)
+
+Status: **Phase 1 rejected at the listening review.** FFmpeg enhancement is available in Voice Profiles and phrase-level Batch Studio.
+DeepFilterNet has an optional native CLI adapter. The executable and local weights were unavailable in this workspace.
+
+- The saved voice take and all 25 approved narration clips were analyzed locally. Typical normalization gain was
+  +16.47 dB, and quiet sections of the source and raw narration contain elevated 50/100 Hz energy.
+- The reference comparisons, three seeded real VoxCPM2 CPU comparisons, and a 14.45-second CSR/SSR comparison are
+  ready. FFmpeg comparisons preserve decoded sample count, sample rate and channel count. The approved full narration,
+  original recording, source clips, project and ZIP passed checksum checks.
+- Tests on the Mac: 238 backend passed (including 13 real Tech Video Studio importer tests using an isolated copy),
+  one skipped for the unavailable DeepFilterNet runtime. 56 frontend tests, lint, types and production build passed.
+- See [Local audio enhancement](docs/audio-enhancement.md) for file paths, measured levels and alignment, technical
+  limits and how to audition the comparisons. Do not process or export the full approved narration, change the default
+  voice, or generate the full Redis narration until the user approves a listening sample.
+
+---
+
 # PROGRESS — Production Narration 001: CSR vs SSR (2026-12-10)
 
 Status: **approved by the user and exported.** Package: `exports/csr-vs-ssr.zip`. Video production not started. Nothing is

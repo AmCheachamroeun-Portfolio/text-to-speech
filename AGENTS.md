@@ -50,6 +50,8 @@ backend/app/
     narration.py          NarrationService: structure, hashing/state, generation job, preview, export orchestration
     narration_timeline.py exact integer-sample timeline; ms/SRT/VTT/JSON pieces. THE source of timing truth
     narration_audio.py    clip loading, trim/fade, assembly, loudness gain, write-and-read-back
+    audio_enhancement.py  optional local denoising for references and assembled narration
+    rnnoise.py           optional native CPU adapter with measured latency compensation
     narration_export.py   writes the package folder from a timeline
     narration_contract.py schema + cross-field rules + package/ZIP/privacy validation (port of TVS validate.ts)
     narration_text.py     script → scenes/phrases, export-id slugs
@@ -74,7 +76,9 @@ scripts/                       test.sh, verify-edge-tts.sh, verify-tvs-import.sh
 3. A phrase is "ready" only if `input_hash` equals the hash of its current inputs (spoken text, **engine name**, and what
    that engine says affects its audio: VoxCPM2 params and reference take; Edge voice, rate, pitch, volume and pauses). Caption, pause and trim are not inputs.
 4. Phrase ids are `pNNN`, assigned from `next_phrase_number`, never reused.
-5. Clips are written, read back and verified before replacing earlier audio.
+5. Clips are written, read back and verified before replacing earlier audio. Audio enhancement preserves the decoded
+   sample count and source format. It never overwrites a reference or the generated phrase clips. See
+   [docs/audio-enhancement.md](docs/audio-enhancement.md).
 
 ## Commands
 
